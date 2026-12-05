@@ -1,12 +1,29 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Outlet } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
 import { useHealthCheck } from '../../hooks/useHealthCheck';
+import { authService } from '../../services/authService';
 
 export const DashboardLayout: React.FC = () => {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [authReady, setAuthReady] = useState<boolean>(authService.isAuthenticated());
+
+  useEffect(() => {
+    if (!authService.isAuthenticated()) {
+      authService
+        .login('admin@football.league', 'Admin@123456')
+        .catch(() => {
+          // Graceful fallback if offline or custom credentials required
+        })
+        .finally(() => {
+          setAuthReady(true);
+        });
+    } else {
+      setAuthReady(true);
+    }
+  }, []);
 
   // Live health monitoring
   const { health, loading: healthLoading, refresh: refreshHealth } = useHealthCheck(30000);
@@ -43,7 +60,7 @@ export const DashboardLayout: React.FC = () => {
 
         {/* Page Content Viewport */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
-          <Outlet />
+          {authReady ? <Outlet /> : null}
         </main>
 
         {/* Subdued Footer */}

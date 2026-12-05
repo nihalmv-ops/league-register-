@@ -9,14 +9,7 @@ import { logger } from './utils/logger';
 export const setupSocketServer = (httpServer: HttpServer): SocketIOServer => {
   const io = new SocketIOServer(httpServer, {
     cors: {
-      origin: [
-        config.clientUrl,
-        config.playerRegistrationUrl,
-        'http://localhost:5173',
-        'http://localhost:5174',
-        'http://127.0.0.1:5173',
-        'http://127.0.0.1:5174',
-      ],
+      origin: config.allowedOrigins,
       methods: ['GET', 'POST'],
       credentials: true,
     },
@@ -27,10 +20,24 @@ export const setupSocketServer = (httpServer: HttpServer): SocketIOServer => {
   // Attach io to the engine
   auctionEngine.setSocketServer(io);
 
+  // Track per-socket bid cooldown to guard against duplicate/rapid-fire spam
+  const lastBidTimestamp = new Map<string, number>();
+
   io.on('connection', (socket: Socket) => {
     logger.info(`🔌 Socket connected: ${socket.id}`);
 
-    // Join specific auction room
+    // Optional handshake token identification (projector stays public/unauthenticated)
+    const handshakeToken = socket.handshake.auth?.token as string | undefined;
+    if (handshakeToken) {
+      try {
+        const decoded = jwt.verify(handshakeToken, config.jwtSecret) as any;
+        (socket.data as any).user = decoded;
+      } catch {
+        // Invalid optional token: client may still view public projector feed, bids require valid manager token
+      }
+    }
+
+    // Join specific auction room (strictly public sanitized snapshot, never admin PII)
     socket.on('join:auction', async (data: { auctionId: string }) => {
       const auctionId = data?.auctionId || 'auc-2026';
       socket.join(`auction:${auctionId}`);
@@ -38,7 +45,7 @@ export const setupSocketServer = (httpServer: HttpServer): SocketIOServer => {
 
       // Send immediate state snapshot
       try {
-        const state = await auctionEngine.getAuctionState(auctionId);
+        const state = await auctionEngine.getAuctionState(auctionId, false);
         socket.emit('auction:state', state);
       } catch (err) {
         logger.warn('Failed to send initial socket state:', err);
@@ -82,15 +89,33 @@ export const setupSocketServer = (httpServer: HttpServer): SocketIOServer => {
             return;
           }
 
+          const now = Date.now();
+          const prev = lastBidTimestamp.get(socket.id) || 0;
+          if (now - prev < 200) {
+            socket.emit('bid:rejected', {
+              message: 'Please wait a moment before placing another bid.',
+            });
+            return;
+          }
+          lastBidTimestamp.set(socket.id, now);
+
+          const numericAmount = Number(data.amount);
+          if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+            socket.emit('bid:rejected', {
+              message: 'Invalid bid amount.',
+            });
+            return;
+          }
+
           // Execute bid through auction engine
           const result = await auctionEngine.placeBid(
             data.auctionId,
             decoded.id,
-            Number(data.amount)
+            numericAmount
           );
 
           socket.emit('bid:accepted', {
-            message: `Bid of $${Number(data.amount).toLocaleString()} accepted!`,
+            message: `Bid of $${numericAmount.toLocaleString()} accepted!`,
             bid: result.bid,
           });
         } catch (err: any) {
@@ -103,6 +128,7 @@ export const setupSocketServer = (httpServer: HttpServer): SocketIOServer => {
     );
 
     socket.on('disconnect', () => {
+      lastBidTimestamp.delete(socket.id);
       logger.info(`🔌 Socket disconnected: ${socket.id}`);
     });
   });

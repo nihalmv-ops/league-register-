@@ -51,8 +51,22 @@ const ManagerSchema = new Schema<IManager>(
   },
   {
     timestamps: true,
+    toJSON: {
+      transform: (_doc, ret: any) => {
+        delete ret.password;
+        return ret;
+      },
+    },
+    toObject: {
+      transform: (_doc, ret: any) => {
+        delete ret.password;
+        return ret;
+      },
+    },
   }
 );
+
+ManagerSchema.index({ teamId: 1, email: 1 });
 
 ManagerSchema.pre('save', async function (next) {
   if (!this.isModified('password')) return next();

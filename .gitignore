@@ -14,10 +14,12 @@ build/
 .env.test.local
 .env.production.local
 
-# Uploads & local data
+# Uploads, backups & local data
 uploads/
+backups/
 data/
 server/uploads/
+server/backups/
 server/data/
 
 # Logs

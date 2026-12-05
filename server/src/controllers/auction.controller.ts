@@ -30,10 +30,12 @@ const managerLoginSchema = z.object({
 export class AuctionController {
   // ================= ADMIN AUCTION CONTROLS =================
 
-  public static async getActiveAuction(req: Request, res: Response): Promise<void> {
+  public static async getActiveAuction(req: AuthenticatedRequest, res: Response): Promise<void> {
     try {
       const auction = await auctionRepository.getActiveAuction();
-      const state = await auctionEngine.getAuctionState(auction._id || auction.id, true);
+      // Only expose admin PII if caller passed valid admin JWT
+      const isAdmin = Boolean(req.admin);
+      const state = await auctionEngine.getAuctionState(auction._id || auction.id, isAdmin);
       sendSuccess(res, state, 'Active live auction state retrieved');
     } catch (err: any) {
       sendError(res, err.message, 500);
@@ -263,14 +265,13 @@ export class AuctionController {
     try {
       await auctionRepository.ensureSeeded();
       const teams = await auctionRepository.getTeams();
-      // Provide clean test manager accounts
+      // Sanitized manager roster (never expose passwords or credential defaults)
       const list = teams.map((t, idx) => ({
         teamName: t.name,
         shortCode: t.shortCode,
         logoUrl: t.logoUrl,
         teamId: t._id || t.id,
         email: `manager.${t.shortCode.toLowerCase()}@football.league`,
-        defaultPassword: 'Manager@123',
         managerName: t.coach || `Manager #${idx + 1}`,
         remainingBudget: t.remainingBudget,
         playersCount: t.playersCount,

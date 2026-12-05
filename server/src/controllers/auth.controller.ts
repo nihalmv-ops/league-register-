@@ -75,3 +75,43 @@ export const getMe = (req: AuthenticatedRequest, res: Response): void => {
   }
   sendSuccess(res, { admin: req.admin }, 'Admin profile retrieved');
 };
+
+const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, 'Current password is required'),
+  newPassword: z
+    .string()
+    .min(8, 'New password must be at least 8 characters long')
+    .max(128, 'Password too long'),
+});
+
+export const changeAdminPassword = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    if (!req.admin) {
+      sendError(res, 'Not authenticated', 401, null, 'UNAUTHORIZED');
+      return;
+    }
+
+    const parsed = changePasswordSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendError(res, 'Validation error', 400, parsed.error.errors, 'VALIDATION_ERROR');
+      return;
+    }
+
+    const updated = await adminRepository.updatePassword(
+      req.admin.id,
+      parsed.data.currentPassword,
+      parsed.data.newPassword
+    );
+
+    if (!updated) {
+      sendError(res, 'Current password is incorrect', 401, null, 'INVALID_CREDENTIALS');
+      return;
+    }
+
+    logger.info(`🔐 Admin password rotated successfully for ${req.admin.email}`);
+    sendSuccess(res, null, 'Administrator password updated successfully');
+  } catch (error: any) {
+    logger.error('Password change error:', error);
+    sendError(res, error.message || 'Failed to update password', 500);
+  }
+};

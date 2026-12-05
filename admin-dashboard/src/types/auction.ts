@@ -91,15 +91,18 @@ export interface ManagerAccount {
 }
 
 export interface AuctionResultRecord {
+  _id?: string;
   id: string;
   auctionId: string;
-  playerId: string;
-  lotNumber: number;
+  playerId: any;
+  lotNumber?: number;
   resultStatus: 'SOLD' | 'UNSOLD';
   winningTeamId?: string | null;
   winningTeamName?: string | null;
+  teamName?: string | null;
+  bidsCount?: number;
   finalPrice: number;
-  totalBidsCount: number;
+  totalBidsCount?: number;
   createdAt: string;
   player?: AuctionPlayer;
 }

@@ -15,12 +15,15 @@ export const errorHandler = (
   _next: NextFunction
 ): void => {
   const statusCode = err.statusCode || 500;
-  const message = err.message || 'Internal Server Error';
+  const isProd = process.env.NODE_ENV === 'production';
+  const rawMessage = err.message || 'Internal Server Error';
+  const safeMessage =
+    isProd && statusCode >= 500 ? 'An unexpected internal error occurred.' : rawMessage;
 
-  logger.error(`[${req.method}] ${req.originalUrl} - ${statusCode} - ${message}`);
-  if (err.stack && process.env.NODE_ENV !== 'production') {
+  logger.error(`[${req.method}] ${req.originalUrl} - ${statusCode} - ${rawMessage}`);
+  if (err.stack && !isProd) {
     logger.debug(err.stack);
   }
 
-  sendError(res, message, statusCode, err.details, err.code);
+  sendError(res, safeMessage, statusCode, isProd && statusCode >= 500 ? undefined : err.details, err.code);
 };

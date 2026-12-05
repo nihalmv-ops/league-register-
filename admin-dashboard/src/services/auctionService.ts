@@ -1,4 +1,4 @@
-import { request } from './api';
+import { request, API_BASE_URL } from './api';
 import {
   AuctionStatePayload,
   AuctionResultRecord,
@@ -121,7 +121,7 @@ export const auctionService = {
 
   // 12. Projector Live Public Feed (NO AUTH REQUIRED)
   async getProjectorLive(auctionId: string = 'auc-2026'): Promise<AuctionStatePayload> {
-    const res = await fetch(`/api/auctions/${auctionId}/live`);
+    const res = await fetch(`${API_BASE_URL}/auctions/${auctionId}/live`);
     const data = await res.json();
     if (!data.success) {
       throw new Error(data.message || 'Failed to load live projector feed');
@@ -134,7 +134,7 @@ export const auctionService = {
     email: string,
     password: string = 'Manager@123'
   ): Promise<{ token: string; manager: ManagerAccount }> {
-    const res = await fetch('/api/auth/manager/login', {
+    const res = await fetch(`${API_BASE_URL}/auth/manager/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
@@ -148,7 +148,7 @@ export const auctionService = {
 
   // 14. Get Manager Profile with Franchise Details
   async getManagerProfile(token: string): Promise<{ manager: ManagerAccount; team: any }> {
-    const res = await fetch('/api/auth/manager/me', {
+    const res = await fetch(`${API_BASE_URL}/auth/manager/me`, {
       headers: {
         Authorization: `Bearer ${token}`,
       },
@@ -166,7 +166,7 @@ export const auctionService = {
     amount: number,
     token: string
   ): Promise<{ bid: BidRecord; state: AuctionStatePayload }> {
-    const res = await fetch(`/api/manager/auctions/${auctionId}/bid`, {
+    const res = await fetch(`${API_BASE_URL}/manager/auctions/${auctionId}/bid`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -179,5 +179,36 @@ export const auctionService = {
       throw new Error(data.message || 'Bid rejected');
     }
     return data.data;
+  },
+
+  // 16. Scoped Manager Team Squad (own team only)
+  async getManagerSquad(token: string): Promise<{ team: any; players: any[] }> {
+    const res = await fetch(`${API_BASE_URL}/manager/squad`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    const data = await res.json();
+    if (!data.success) {
+      throw new Error(data.message || 'Failed to load assigned team squad');
+    }
+    return data.data;
+  },
+
+  // 17. Scoped Manager Auction History
+  async getManagerAuctionHistory(
+    auctionId: string = 'auc-2026',
+    token: string
+  ): Promise<AuctionResultRecord[]> {
+    const res = await fetch(`${API_BASE_URL}/manager/auctions/${auctionId}/history`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    const data = await res.json();
+    if (!data.success) {
+      throw new Error(data.message || 'Failed to load auction history');
+    }
+    return data.data || [];
   },
 };

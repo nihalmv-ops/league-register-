@@ -59,6 +59,14 @@ const AuctionResultSchema = new Schema<IAuctionResult>(
 );
 
 AuctionResultSchema.index({ auctionId: 1, resultStatus: 1 });
+// Prevent double-selling the same player within the same auction
+AuctionResultSchema.index(
+  { auctionId: 1, playerId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { resultStatus: 'SOLD' },
+  }
+);
 
 export const AuctionResult = mongoose.model<IAuctionResult>('AuctionResult', AuctionResultSchema);
 export default AuctionResult;

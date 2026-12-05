@@ -10,21 +10,50 @@ import { ProjectorScreen } from './pages/ProjectorScreen';
 import { ManagerBiddingPage } from './pages/ManagerBiddingPage';
 import { TeamSquadsPage } from './pages/TeamSquadsPage';
 import { PosterGeneratorPage } from './pages/PosterGeneratorPage';
+import { LeagueManagementPage } from './pages/LeagueManagementPage';
 import { FixturesPage } from './pages/FixturesPage';
 import { MatchResultsPage } from './pages/MatchResultsPage';
 import { PointsTablePage } from './pages/PointsTablePage';
+import { PublicLeaguePage } from './pages/PublicLeaguePage';
 import { SettingsPage } from './pages/SettingsPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 
 export const App: React.FC = () => {
+  const appMode = import.meta.env.VITE_APP_MODE || 'full';
+
+  if (appMode === 'manager') {
+    return (
+      <ErrorBoundary>
+        <BrowserRouter>
+          <Routes>
+            <Route path="/" element={<ManagerBiddingPage />} />
+            <Route path="/manager" element={<ManagerBiddingPage />} />
+            <Route path="/auction/manager" element={<ManagerBiddingPage />} />
+            <Route path="/auction/live" element={<ProjectorScreen />} />
+            <Route path="/auction/live/:auctionId" element={<ProjectorScreen />} />
+            <Route path="*" element={<ManagerBiddingPage />} />
+          </Routes>
+        </BrowserRouter>
+      </ErrorBoundary>
+    );
+  }
+
   return (
     <ErrorBoundary>
       <BrowserRouter>
         <Routes>
           {/* Fullscreen Dedicated Projector Displays (Standalone Cinema View) */}
           <Route path="/auction/projector" element={<ProjectorScreen />} />
+          <Route path="/auction/live" element={<ProjectorScreen />} />
           <Route path="/auction/live/:auctionId" element={<ProjectorScreen />} />
+
+          {/* Standalone Team Manager Alias */}
+          <Route path="/manager" element={<ManagerBiddingPage />} />
+
+          {/* Public League Tournament Portal (Standalone Public View) */}
+          <Route path="/league" element={<PublicLeaguePage />} />
+          <Route path="/league/:leagueId" element={<PublicLeaguePage />} />
 
           {/* Dashboard Shell Navigation */}
           <Route path="/" element={<DashboardLayout />}>
@@ -52,16 +81,19 @@ export const App: React.FC = () => {
             {/* 7. Team Poster Generator */}
             <Route path="poster-generator" element={<PosterGeneratorPage />} />
 
-            {/* 8. Fixtures */}
+            {/* 8. League & Season Management */}
+            <Route path="leagues" element={<LeagueManagementPage />} />
+
+            {/* 9. Fixtures */}
             <Route path="fixtures" element={<FixturesPage />} />
 
-            {/* 9. Match Results */}
+            {/* 10. Match Results */}
             <Route path="results" element={<MatchResultsPage />} />
 
-            {/* 10. Points Table */}
+            {/* 11. Points Table */}
             <Route path="standings" element={<PointsTablePage />} />
 
-            {/* 11. Settings */}
+            {/* 12. Settings */}
             <Route path="settings" element={<SettingsPage />} />
 
             {/* 404 Catch-All */}

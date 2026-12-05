@@ -497,6 +497,87 @@ export class AuctionRepository {
     return null;
   }
 
+  public async createTeam(data: {
+    name: string;
+    shortCode: string;
+    logoUrl?: string;
+    city?: string;
+    stadium?: string;
+    primaryColor?: string;
+    secondaryColor?: string;
+    totalBudget?: number;
+    maxSquadSize?: number;
+    coach?: string;
+    owner?: string;
+  }): Promise<any> {
+    const cleanCode = data.shortCode.trim().toUpperCase().slice(0, 4);
+    const budget = Number(data.totalBudget) > 0 ? Number(data.totalBudget) : 1500000;
+    const maxSquad = Number(data.maxSquadSize) > 0 ? Number(data.maxSquadSize) : 15;
+
+    const dbStatus = getDbStatus();
+    if (dbStatus.isReady) {
+      try {
+        const existing = await Team.findOne({
+          $or: [{ name: data.name.trim() }, { shortCode: cleanCode }],
+        });
+        if (existing) {
+          throw new Error(`Team "${existing.name}" (${existing.shortCode}) already exists.`);
+        }
+        const created = await Team.create({
+          name: data.name.trim(),
+          shortCode: cleanCode,
+          logoUrl: data.logoUrl || '⚽',
+          city: data.city?.trim() || 'London',
+          stadium: data.stadium?.trim() || `${data.name.trim()} Arena`,
+          primaryColor: data.primaryColor || '#f97316',
+          secondaryColor: data.secondaryColor || '#18181b',
+          totalBudget: budget,
+          remainingBudget: budget,
+          maxSquadSize: maxSquad,
+          playersCount: 0,
+          coach: data.coach?.trim() || 'Head Coach',
+          owner: data.owner?.trim() || 'Franchise Group',
+        });
+        return created.toObject ? created.toObject() : created;
+      } catch (err: any) {
+        if (err.message?.includes('already exists')) throw err;
+        logger.warn('createTeam fallback to memory:', err);
+      }
+    }
+
+    const memDup = memoryStore.teams.find(
+      (t) =>
+        t.name.toLowerCase() === data.name.trim().toLowerCase() ||
+        t.shortCode.toUpperCase() === cleanCode
+    );
+    if (memDup) {
+      throw new Error(`Team "${memDup.name}" (${memDup.shortCode}) already exists.`);
+    }
+
+    const id = `team-${Date.now()}`;
+    const newTeam = {
+      _id: id,
+      id,
+      name: data.name.trim(),
+      shortCode: cleanCode,
+      logoUrl: data.logoUrl || '⚽',
+      city: data.city?.trim() || 'London',
+      stadium: data.stadium?.trim() || `${data.name.trim()} Arena`,
+      primaryColor: data.primaryColor || '#f97316',
+      secondaryColor: data.secondaryColor || '#18181b',
+      totalBudget: budget,
+      remainingBudget: budget,
+      maxSquadSize: maxSquad,
+      playersCount: 0,
+      coach: data.coach?.trim() || 'Head Coach',
+      owner: data.owner?.trim() || 'Franchise Group',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    memoryStore.teams.push(newTeam);
+    return newTeam;
+  }
+
   // 5b. Get Purchased Squad by Team (Phase 5)
   public async getSquadByTeamId(teamId: string): Promise<{ team: any; players: any[] } | null> {
     const team = await this.getTeamById(teamId);
@@ -748,6 +829,101 @@ export class AuctionRepository {
     }
 
     return memoryStore.managers.find((m) => m._id === managerId || m.id === managerId) || null;
+  }
+
+  public async getManagers(): Promise<any[]> {
+    const dbStatus = getDbStatus();
+    if (dbStatus.isReady) {
+      try {
+        const docs = await Manager.find().select('-password').sort({ createdAt: -1 });
+        if (docs.length > 0) return docs.map((d) => (d.toObject ? d.toObject() : d));
+      } catch (err) {
+        logger.warn('getManagers fallback to memory:', err);
+      }
+    }
+
+    return memoryStore.managers.map(({ password, ...rest }) => rest);
+  }
+
+  public async createManager(data: {
+    name: string;
+    email: string;
+    password: string;
+    teamId: string;
+  }): Promise<any> {
+    const normEmail = data.email.toLowerCase().trim();
+    const team = await this.getTeamById(data.teamId);
+    if (!team) {
+      throw new Error(`Assigned team ${data.teamId} not found.`);
+    }
+
+    const resolvedTeamId = String(team._id || team.id);
+    const dbStatus = getDbStatus();
+
+    if (dbStatus.isReady) {
+      try {
+        const dup = await Manager.findOne({ email: normEmail });
+        if (dup) {
+          throw new Error(`Manager with email "${normEmail}" already exists.`);
+        }
+        const created = await Manager.create({
+          name: data.name.trim(),
+          email: normEmail,
+          password: data.password,
+          teamId: resolvedTeamId,
+          teamName: team.name,
+          role: 'manager',
+        });
+        const obj = created.toObject ? created.toObject() : created;
+        delete (obj as any).password;
+        return obj;
+      } catch (err: any) {
+        if (err.message?.includes('already exists')) throw err;
+        logger.warn('createManager fallback to memory:', err);
+      }
+    }
+
+    const memDup = memoryStore.managers.find((m) => m.email.toLowerCase() === normEmail);
+    if (memDup) {
+      throw new Error(`Manager with email "${normEmail}" already exists.`);
+    }
+
+    const hashed = await bcrypt.hash(data.password, 10);
+    const id = `mgr-${Date.now()}`;
+    const record = {
+      _id: id,
+      id,
+      name: data.name.trim(),
+      email: normEmail,
+      password: hashed,
+      teamId: resolvedTeamId,
+      teamName: team.name,
+      role: 'manager' as const,
+    };
+    memoryStore.managers.push(record);
+    const { password: _omit, ...safeRecord } = record;
+    return safeRecord;
+  }
+
+  public async resetManagerPassword(managerId: string, newPassword: string): Promise<boolean> {
+    const dbStatus = getDbStatus();
+    if (dbStatus.isReady && mongoose.Types.ObjectId.isValid(managerId)) {
+      try {
+        const mgr = await Manager.findById(managerId);
+        if (mgr) {
+          mgr.password = newPassword;
+          await mgr.save();
+          return true;
+        }
+      } catch (err) {
+        logger.warn('resetManagerPassword fallback to memory:', err);
+      }
+    }
+
+    const memMgr = memoryStore.managers.find((m) => m._id === managerId || m.id === managerId);
+    if (!memMgr) return false;
+    memMgr.password = await bcrypt.hash(newPassword, 10);
+    return true;
   }
 
   // 7. Eligible Approved Players

@@ -693,6 +693,639 @@ async function runTests() {
     );
     assert(nonExistentTeamRes.status === 404, 'Poster data for non-existent team returns 404 Not Found');
 
+    // 18. Phase 6: League Management System & Public Portal Endpoints
+    console.log('\n--- 18. Phase 6 League Management System ---');
+
+    // 18a. Security check: unauthenticated requests to admin league endpoints rejected (401)
+    const unauthLeaguesRes = await callExpress('GET', '/api/admin/leagues');
+    assert(unauthLeaguesRes.status === 401, 'Unauthorized GET /api/admin/leagues returns 401');
+
+    const unauthSeasonsRes = await callExpress('GET', '/api/admin/seasons');
+    assert(unauthSeasonsRes.status === 401, 'Unauthorized GET /api/admin/seasons returns 401');
+
+    const unauthFixturesRes = await callExpress('GET', '/api/admin/fixtures');
+    assert(unauthFixturesRes.status === 401, 'Unauthorized GET /api/admin/fixtures returns 401');
+
+    // 18b. Admin League CRUD
+    const adminLeaguesRes = await callExpress('GET', '/api/admin/leagues', authHeaders);
+    assert(adminLeaguesRes.status === 200, 'Admin can fetch leagues list');
+    assert(Array.isArray(adminLeaguesRes.data?.leagues), 'Admin leagues response contains leagues array');
+
+    const createLeagueRes = await callExpress(
+      'POST',
+      '/api/admin/leagues',
+      { ...authHeaders, 'content-type': 'application/json' },
+      JSON.stringify({
+        name: 'Champions Super Cup',
+        logoUrl: '🏆',
+        description: 'Elite knockout and round-robin tournament',
+      })
+    );
+    assert(createLeagueRes.status === 201, 'Admin can create a new league');
+    const createdLeagueId = createLeagueRes.data.league?._id || createLeagueRes.data.league?.id;
+    assert(Boolean(createdLeagueId), 'Created league has an ID');
+
+    const updateLeagueRes = await callExpress(
+      'PUT',
+      `/api/admin/leagues/${createdLeagueId}`,
+      { ...authHeaders, 'content-type': 'application/json' },
+      JSON.stringify({ description: 'Updated Super Cup tournament description' })
+    );
+    assert(updateLeagueRes.status === 200, 'Admin can update league details');
+    assert(
+      updateLeagueRes.data.league?.description === 'Updated Super Cup tournament description',
+      'League description updated correctly'
+    );
+
+    // 18c. Admin Seasons CRUD & Team Assignment
+    const createSeasonRes = await callExpress(
+      'POST',
+      '/api/admin/seasons',
+      { ...authHeaders, 'content-type': 'application/json' },
+      JSON.stringify({
+        leagueId: createdLeagueId,
+        name: 'Super Cup 2026',
+        year: '2026',
+        participatingTeamIds: ['team-1', 'team-2', 'team-3', 'team-4', 'team-5', 'team-6', 'team-7', 'team-8'],
+        format: 'single-round-robin',
+        pointsRules: { win: 3, draw: 1, loss: 0 },
+      })
+    );
+    assert(createSeasonRes.status === 201, 'Admin can create a new season');
+    const testSeasonId = createSeasonRes.data.season?._id || createSeasonRes.data.season?.id;
+    assert(Boolean(testSeasonId), 'Created season has an ID');
+
+    const updateSeasonRes = await callExpress(
+      'PUT',
+      `/api/admin/seasons/${testSeasonId}`,
+      { ...authHeaders, 'content-type': 'application/json' },
+      JSON.stringify({ status: 'active' })
+    );
+    assert(updateSeasonRes.status === 200, 'Admin can activate season');
+    assert(updateSeasonRes.data.season?.status === 'active', 'Season status is active');
+
+    // 18d. Automatic Fixture Generation (Berger Algorithm single round-robin: 8 teams = 7 rounds, 28 matches)
+    const genFixturesRes = await callExpress(
+      'POST',
+      `/api/admin/seasons/${testSeasonId}/generate-fixtures`,
+      { ...authHeaders, 'content-type': 'application/json' },
+      JSON.stringify({ format: 'single-round-robin' })
+    );
+    assert(genFixturesRes.status === 200, 'Admin can automatically generate round-robin fixtures');
+    assert(genFixturesRes.data.count === 28, 'Generated exactly 28 fixtures for 8 teams single round-robin');
+    const generatedFixtures = genFixturesRes.data.fixtures;
+    assert(
+      generatedFixtures.every((f: any) => f.homeTeamId !== f.awayTeamId),
+      'Algorithm prevents any team playing against itself'
+    );
+
+    // Verify no duplicate pairings in any single round
+    const roundsMap = new Map<number, Set<string>>();
+    let hasDuplicateInRound = false;
+    generatedFixtures.forEach((f: any) => {
+      if (!roundsMap.has(f.round)) roundsMap.set(f.round, new Set());
+      const rSet = roundsMap.get(f.round)!;
+      const key1 = `${f.homeTeamId}_vs_${f.awayTeamId}`;
+      const key2 = `${f.awayTeamId}_vs_${f.homeTeamId}`;
+      if (rSet.has(key1) || rSet.has(key2)) {
+        hasDuplicateInRound = true;
+      }
+      rSet.add(key1);
+    });
+    assert(!hasDuplicateInRound, 'Algorithm ensures no duplicate match pairings within any round');
+
+    // 18e. Odd-Numbered Teams Fixture Generation (Automatic BYE handling)
+    const oddSeasonRes = await callExpress(
+      'POST',
+      '/api/admin/seasons',
+      { ...authHeaders, 'content-type': 'application/json' },
+      JSON.stringify({
+        leagueId: createdLeagueId,
+        name: 'Odd 5-Team Cup',
+        year: '2026-Odd',
+        participatingTeamIds: ['team-1', 'team-2', 'team-3', 'team-4', 'team-5'],
+        format: 'single-round-robin',
+      })
+    );
+    const oddSeasonId = oddSeasonRes.data.season?._id || oddSeasonRes.data.season?.id;
+    const oddGenRes = await callExpress(
+      'POST',
+      `/api/admin/seasons/${oddSeasonId}/generate-fixtures`,
+      { ...authHeaders, 'content-type': 'application/json' },
+      JSON.stringify({ format: 'single-round-robin' })
+    );
+    assert(oddGenRes.status === 200, 'Odd-numbered team fixture generation succeeds');
+    const byeMatches = oddGenRes.data.fixtures.filter((f: any) => f.isBye);
+    assert(byeMatches.length === 5, 'Odd 5-team tournament schedules exactly 1 BYE match per round (5 total)');
+
+    // 18f. Manual Fixture Creation & Validations
+    const invalidSelfPlayRes = await callExpress(
+      'POST',
+      '/api/admin/fixtures',
+      { ...authHeaders, 'content-type': 'application/json' },
+      JSON.stringify({
+        seasonId: testSeasonId,
+        homeTeamId: 'team-1',
+        awayTeamId: 'team-1',
+        round: 8,
+      })
+    );
+    assert(invalidSelfPlayRes.status === 400, 'Server rejects a team playing against itself (400)');
+
+    const manualFixtureRes = await callExpress(
+      'POST',
+      '/api/admin/fixtures',
+      { ...authHeaders, 'content-type': 'application/json' },
+      JSON.stringify({
+        seasonId: testSeasonId,
+        homeTeamId: 'team-1',
+        awayTeamId: 'team-2',
+        round: 8,
+        venue: 'Thunder Arena',
+        kickoffTime: '18:30',
+      })
+    );
+    assert(manualFixtureRes.status === 201, 'Admin can manually create an exhibition/playoff fixture');
+    const manualFixId = manualFixtureRes.data.fixture?._id || manualFixtureRes.data.fixture?.id;
+
+    // Prevent duplicate in same round
+    const dupRoundRes = await callExpress(
+      'POST',
+      '/api/admin/fixtures',
+      { ...authHeaders, 'content-type': 'application/json' },
+      JSON.stringify({
+        seasonId: testSeasonId,
+        homeTeamId: 'team-2',
+        awayTeamId: 'team-1',
+        round: 8,
+      })
+    );
+    assert(dupRoundRes.status === 400, 'Server prevents duplicate fixture between same teams in round 8');
+
+    // 18g. Fixture Status Updates (Postpone, Cancel, Reschedule)
+    const postponeRes = await callExpress(
+      'PUT',
+      `/api/admin/fixtures/${manualFixId}`,
+      { ...authHeaders, 'content-type': 'application/json' },
+      JSON.stringify({ status: 'postponed', kickoffTime: '21:00' })
+    );
+    assert(postponeRes.status === 200, 'Admin can postpone and reschedule a fixture');
+    assert(postponeRes.data.fixture?.status === 'postponed', 'Fixture status is postponed');
+
+    // 18h. Match Result Draft Entry & Score Confirmation (Standings Calculation)
+    // Pick the first fixture from season 2026-27 pre-seeded fixtures
+    const fixToPlay = generatedFixtures[0];
+    const fixToPlayId = fixToPlay._id || fixToPlay.id;
+
+    const draftResultRes = await callExpress(
+      'POST',
+      `/api/admin/fixtures/${fixToPlayId}/result`,
+      { ...authHeaders, 'content-type': 'application/json' },
+      JSON.stringify({ homeScore: 3, awayScore: 1, status: 'draft' })
+    );
+    assert(draftResultRes.status === 200, 'Admin can record draft match score');
+    assert(draftResultRes.data.result?.status === 'draft', 'Result saved as draft');
+
+    // Confirm match result -> triggers automated standings calculation
+    const confirmRes = await callExpress(
+      'POST',
+      `/api/admin/fixtures/${fixToPlayId}/confirm-result`,
+      { ...authHeaders, 'content-type': 'application/json' },
+      JSON.stringify({ homeScore: 3, awayScore: 1 })
+    );
+    assert(confirmRes.status === 200, 'Admin can confirm match result');
+    assert(confirmRes.data.fixture?.status === 'completed', 'Fixture status updated to completed');
+    assert(confirmRes.data.fixture?.isConfirmed === true, 'Fixture marked as confirmed');
+
+    const standings = confirmRes.data.standings;
+    assert(Array.isArray(standings), 'Confirm endpoint returns updated standings');
+    const winningTeamStandings = standings.find((s: any) => s.teamId === fixToPlay.homeTeamId);
+    const losingTeamStandings = standings.find((s: any) => s.teamId === fixToPlay.awayTeamId);
+    assert(winningTeamStandings?.points === 3, 'Winning team is awarded 3 points');
+    assert(winningTeamStandings?.won === 1, 'Winning team won counter is 1');
+    assert(winningTeamStandings?.goalDifference === 2, 'Winning team GD is +2');
+    assert(losingTeamStandings?.points === 0, 'Losing team is awarded 0 points');
+    assert(losingTeamStandings?.lost === 1, 'Losing team lost counter is 1');
+
+    // 18i. Match Result Correction & Recalculation (No double-counting)
+    const correctScoreRes = await callExpress(
+      'POST',
+      `/api/admin/fixtures/${fixToPlayId}/confirm-result`,
+      { ...authHeaders, 'content-type': 'application/json' },
+      JSON.stringify({ homeScore: 2, awayScore: 2 }) // changed from 3-1 to 2-2 draw
+    );
+    assert(correctScoreRes.status === 200, 'Admin can correct an existing confirmed score');
+    const updatedStandings = correctScoreRes.data.standings;
+    const correctedHomeTeam = updatedStandings.find((s: any) => s.teamId === fixToPlay.homeTeamId);
+    assert(correctedHomeTeam?.drawn === 1, 'Recalculation reflects drawn match');
+    assert(correctedHomeTeam?.won === 0, 'Previous win is removed without double-counting');
+    assert(correctedHomeTeam?.points === 1, 'Home team now has 1 point for draw');
+    assert(correctedHomeTeam?.goalDifference === 0, 'Home team GD recalculated to 0');
+
+    // 18j. Player Match Statistics & Leaderboard Aggregation
+    const playerStatsRes = await callExpress(
+      'POST',
+      `/api/admin/fixtures/${fixToPlayId}/player-stats`,
+      { ...authHeaders, 'content-type': 'application/json' },
+      JSON.stringify({
+        stats: [
+          {
+            playerId: 'player-test-01',
+            playerName: 'Marcus Sterling',
+            teamId: fixToPlay.homeTeamId,
+            teamName: 'Home Stars',
+            goals: 2,
+            assists: 0,
+            yellowCards: 1,
+            redCards: 0,
+          },
+          {
+            playerId: 'player-test-02',
+            playerName: 'Carlos Hernandez',
+            teamId: fixToPlay.awayTeamId,
+            teamName: 'Away Titans',
+            goals: 1,
+            assists: 1,
+            yellowCards: 0,
+            redCards: 0,
+          },
+        ],
+      })
+    );
+    assert(playerStatsRes.status === 200, 'Admin can record player match statistics');
+    assert(playerStatsRes.data.stats?.length === 2, 'Recorded stats for 2 players');
+
+    // 18k. Public Portal Accessibility (No Token Required)
+    console.log('--- 18k. Public Portal Endpoints & Privacy Verifications ---');
+    const pubLeaguesRes = await callExpress('GET', '/api/public/leagues');
+    assert(pubLeaguesRes.status === 200, 'Public can view active leagues without authentication');
+
+    const pubLeagueByIdRes = await callExpress('GET', `/api/public/leagues/${createdLeagueId}`);
+    assert(pubLeagueByIdRes.status === 200, 'Public can view specific league details');
+
+    const pubSeasonRes = await callExpress('GET', `/api/public/seasons/${testSeasonId}`);
+    assert(pubSeasonRes.status === 200, 'Public can view season details');
+
+    const pubFixturesRes = await callExpress('GET', `/api/public/fixtures?seasonId=${testSeasonId}`);
+    assert(pubFixturesRes.status === 200, 'Public can view fixtures');
+
+    const pubFixtureDetailsRes = await callExpress('GET', `/api/public/fixtures/${fixToPlayId}`);
+    assert(pubFixtureDetailsRes.status === 200, 'Public can view match details');
+    assert(Array.isArray(pubFixtureDetailsRes.data.playerStats), 'Public fixture details include player match stats');
+
+    const pubStandingsRes = await callExpress('GET', `/api/public/standings/${testSeasonId}`);
+    assert(pubStandingsRes.status === 200, 'Public can view season points table');
+
+    const pubLeaderboardsRes = await callExpress('GET', `/api/public/leaderboards/${testSeasonId}`);
+    assert(pubLeaderboardsRes.status === 200, 'Public can view Golden Boot & Assists leaderboards');
+    assert(pubLeaderboardsRes.data.leaderboards?.topScorers?.length > 0, 'Top scorers leaderboard populated');
+    const topScorer = pubLeaderboardsRes.data.leaderboards.topScorers[0];
+    assert(topScorer.goals >= 2, 'Top scorer shows correct goals scored');
+
+    const pubTeamsRes = await callExpress('GET', '/api/public/teams');
+    assert(pubTeamsRes.status === 200, 'Public can view participating teams list');
+
+    // 18l. Strict Privacy Audit on Public Endpoints
+    const publicDataPayload = JSON.stringify({
+      pubLeagues: pubLeaguesRes.data,
+      pubLeagueById: pubLeagueByIdRes.data,
+      pubSeason: pubSeasonRes.data,
+      pubFixtures: pubFixturesRes.data,
+      pubFixtureDetails: pubFixtureDetailsRes.data,
+      pubStandings: pubStandingsRes.data,
+      pubLeaderboards: pubLeaderboardsRes.data,
+      pubTeams: pubTeamsRes.data,
+    });
+
+    assert(!publicDataPayload.includes('phoneNumber'), 'Strictly ZERO phoneNumber fields leaked to public');
+    assert(!publicDataPayload.includes('email'), 'Strictly ZERO email fields leaked to public');
+    assert(!publicDataPayload.includes('+33 612 345 678'), 'No private phone numbers leaked in public endpoints');
+    assert(!publicDataPayload.includes('kylian.mbappe@league-test.org'), 'No private email addresses leaked in public endpoints');
+
+    // 19. Phase 7: RBAC, Team & Manager CRUD, Security Audit & Password Rotation
+    console.log('\n--- 19. Phase 7 RBAC, Team Management & Security Audit ---');
+
+    // 19a. Dashboard overview auth enforcement & real metrics
+    const unauthDashRes = await callExpress('GET', '/api/dashboard/overview');
+    assert(unauthDashRes.status === 401, 'Unauthenticated GET /api/dashboard/overview returns 401');
+
+    const adminDashRes = await callExpress('GET', '/api/dashboard/overview', authHeaders);
+    assert(adminDashRes.status === 200, 'Authenticated admin GET /api/dashboard/overview returns 200');
+    assert(
+      Array.isArray(adminDashRes.data.data?.charts?.teamBudgetUtilization) &&
+        adminDashRes.data.data.charts.teamBudgetUtilization.length >= 8,
+      'Dashboard overview returns live team budget utilization metrics'
+    );
+
+    // 19b. Role separation: TEAM_MANAGER blocked from all ADMIN routes (403 Forbidden)
+    const mgrOnAdminTeamsRes = await callExpress('GET', '/api/admin/franchises', mgr1Headers);
+    assert(mgrOnAdminTeamsRes.status === 403, 'Manager token rejected from /api/admin/franchises (403 Forbidden)');
+
+    const mgrCreateTeamRes = await callExpress(
+      'POST',
+      '/api/admin/teams',
+      { ...mgr1Headers, 'content-type': 'application/json' },
+      JSON.stringify({ name: 'Unauthorized FC', shortCode: 'UNAU' })
+    );
+    assert(mgrCreateTeamRes.status === 403, 'Manager cannot create teams or alter budgets (403 Forbidden)');
+
+    const mgrOnAdminLeaguesRes = await callExpress('GET', '/api/admin/leagues', mgr1Headers);
+    assert(mgrOnAdminLeaguesRes.status === 403, 'Manager token rejected from /api/admin/leagues (403 Forbidden)');
+
+    // 19c. Manager scoped routes: TEAM_MANAGER can read ONLY their own squad & auction history
+    const mgrOwnSquadRes = await callExpress('GET', '/api/manager/squad', mgr1Headers);
+    assert(mgrOwnSquadRes.status === 200, 'Manager can view their own assigned team squad');
+    assert(
+      mgrOwnSquadRes.data.data?.team?.name === 'Thunder Strikers FC',
+      'Scoped manager squad belongs strictly to Thunder Strikers FC'
+    );
+
+    const mgrHistoryRes = await callExpress('GET', `/api/manager/auctions/${auctionId}/history`, mgr1Headers);
+    assert(mgrHistoryRes.status === 200, 'Manager can view auction transaction history');
+
+    // 19d. Admin Team CRUD + Logo Upload + Squad Fetch
+    const createTeamRes = await callExpress(
+      'POST',
+      '/api/admin/teams',
+      { ...authHeaders, 'content-type': 'application/json' },
+      JSON.stringify({
+        name: 'Phoenix Rising FC',
+        shortCode: 'PHX',
+        city: 'Edinburgh',
+        stadium: 'Phoenix Dome',
+        totalBudget: 2000000,
+        maxSquadSize: 16,
+        coach: 'Liam Vance',
+        owner: 'Caledonia Sports',
+      })
+    );
+    assert(createTeamRes.status === 201, 'Admin can create a new franchise team');
+    const createdTeamId = createTeamRes.data.data?._id || createTeamRes.data.data?.id;
+    assert(Boolean(createdTeamId), 'Created team returns valid ID');
+
+    const editTeamRes = await callExpress(
+      'PUT',
+      `/api/admin/teams/${createdTeamId}`,
+      { ...authHeaders, 'content-type': 'application/json' },
+      JSON.stringify({ city: 'Glasgow', remainingBudget: 1950000 })
+    );
+    assert(editTeamRes.status === 200, 'Admin can edit team details and budget');
+    assert(editTeamRes.data.data?.city === 'Glasgow', 'Team city updated correctly');
+
+    const logoForm = createMultipartBody({}, {
+      name: 'logo',
+      filename: 'phoenix_crest.png',
+      contentType: 'image/png',
+      data: dummyImage,
+    });
+    const uploadLogoRes = await callExpress(
+      'POST',
+      `/api/admin/teams/${createdTeamId}/logo`,
+      { ...authHeaders, ...logoForm.headers },
+      logoForm.body
+    );
+    assert(uploadLogoRes.status === 200, 'Admin can upload team logo image (PNG)');
+    assert(Boolean(uploadLogoRes.data.data?.logoUrl), 'Team logo upload returns accessible logoUrl');
+
+    // 19e. Admin creates Manager & Resets Password (zero password leaks)
+    const createMgrRes = await callExpress(
+      'POST',
+      '/api/admin/managers',
+      { ...authHeaders, 'content-type': 'application/json' },
+      JSON.stringify({
+        name: 'Phoenix Manager',
+        email: 'manager.phoenix@football.league',
+        password: 'PhoenixPass@123',
+        teamId: createdTeamId,
+      })
+    );
+    assert(createMgrRes.status === 201, 'Admin can create a new team manager account');
+    assert(!('password' in (createMgrRes.data.data || {})), 'Created manager response omits password hash');
+
+    const newMgrId = createMgrRes.data.data?._id || createMgrRes.data.data?.id;
+    const resetPwdRes = await callExpress(
+      'PATCH',
+      `/api/admin/managers/${newMgrId}/reset-password`,
+      { ...authHeaders, 'content-type': 'application/json' },
+      JSON.stringify({ newPassword: 'PhoenixUpdated@456' })
+    );
+    assert(resetPwdRes.status === 200, 'Admin can reset manager password securely');
+
+    const newMgrLoginRes = await callExpress(
+      'POST',
+      '/api/auth/manager/login',
+      { 'content-type': 'application/json' },
+      JSON.stringify({ email: 'manager.phoenix@football.league', password: 'PhoenixUpdated@456' })
+    );
+    assert(newMgrLoginRes.status === 200, 'Manager can sign in with newly reset password');
+
+    // 19f. Public managers list and public auction endpoint leak zero passwords or player PII
+    const pubMgrListRes = await callExpress('GET', '/api/auth/managers');
+    assert(pubMgrListRes.status === 200, 'Public /api/auth/managers responds with 200');
+    const pubMgrJson = JSON.stringify(pubMgrListRes.data);
+    assert(!pubMgrJson.includes('defaultPassword'), 'Public managers list NEVER exposes defaultPassword');
+    assert(!pubMgrJson.includes('Manager@123'), 'Public managers list NEVER exposes plaintext passwords');
+
+    const pubActiveAuctionRes = await callExpress('GET', '/api/auctions/active');
+    assert(pubActiveAuctionRes.status === 200, 'Public /api/auctions/active responds with 200');
+    assert(
+      !JSON.stringify(pubActiveAuctionRes.data).includes('phoneNumber'),
+      'Public /api/auctions/active strictly omits player phoneNumber'
+    );
+
+    // 19g. NoSQL Injection Sanitization & Security Headers
+    const nosqlLoginRes = await callExpress(
+      'POST',
+      '/api/auth/login',
+      { 'content-type': 'application/json' },
+      JSON.stringify({ email: { $ne: '' }, password: { $gt: '' } })
+    );
+    assert(nosqlLoginRes.status === 400, 'NoSQL operator injection in login body is sanitized and rejected (400)');
+    assert(
+      nosqlLoginRes.headers['x-content-type-options'] === 'nosniff',
+      'Helmet security header x-content-type-options: nosniff is present'
+    );
+
+    // 19h. Admin Password Change Verification
+    const badChangePwdRes = await callExpress(
+      'PATCH',
+      '/api/auth/change-password',
+      { ...authHeaders, 'content-type': 'application/json' },
+      JSON.stringify({ currentPassword: 'WrongPassword123', newPassword: 'NewSecurePassword@99' })
+    );
+    assert(badChangePwdRes.status === 401, 'Admin password change rejects incorrect current password (401)');
+
+    // 20. Phase 7: Auction Concurrency, Double-Sale Prevention & Real-Time Socket.IO Tests
+    console.log('\n--- 20. Auction Concurrency, Double-Sale Guard & Socket.IO ---');
+
+    // Approve mem-plr-001 (Marcus Sterling) for live concurrency & socket tests
+    await callExpress('PATCH', '/api/players/mem-plr-001/approve', authHeaders);
+
+    // Prevent bringing an already-SOLD player (Kylian Mbappe) back on stage
+    const doubleSellStageRes = await callExpress(
+      'PATCH',
+      `/api/admin/auctions/${auctionId}/next-player`,
+      { ...authHeaders, 'content-type': 'application/json' },
+      JSON.stringify({ playerId, basePrice: 100000 })
+    );
+    assert(doubleSellStageRes.status === 400, 'Prevents already-SOLD player from entering the auction again');
+
+    // Put Marcus Sterling on stage & start bidding
+    const stageMarcusRes = await callExpress(
+      'PATCH',
+      `/api/admin/auctions/${auctionId}/next-player`,
+      { ...authHeaders, 'content-type': 'application/json' },
+      JSON.stringify({ playerId: 'mem-plr-001', basePrice: 100000, countdownDuration: 30 })
+    );
+    assert(stageMarcusRes.status === 200, 'Approved player Marcus Sterling placed on stage');
+
+    const startMarcusBidRes = await callExpress(
+      'PATCH',
+      `/api/admin/auctions/${auctionId}/start-bidding`,
+      { ...authHeaders, 'content-type': 'application/json' },
+      JSON.stringify({ durationSeconds: 30 })
+    );
+    assert(startMarcusBidRes.status === 200, 'Bidding started on Marcus Sterling lot');
+
+    // Test simultaneous concurrent bids for identical $100,000 opening bid
+    const [raceBid1, raceBid2] = await Promise.all([
+      callExpress(
+        'POST',
+        `/api/manager/auctions/${auctionId}/bid`,
+        mgr1Headers,
+        JSON.stringify({ amount: 100000 })
+      ),
+      callExpress(
+        'POST',
+        `/api/manager/auctions/${auctionId}/bid`,
+        mgr2Headers,
+        JSON.stringify({ amount: 100000 })
+      ),
+    ]);
+    const acceptedCount = [raceBid1, raceBid2].filter((r) => r.status === 200).length;
+    const rejectedCount = [raceBid1, raceBid2].filter((r) => r.status === 400).length;
+    assert(
+      acceptedCount === 1 && rejectedCount === 1,
+      'Auction lock guarantees exactly 1 winner on simultaneous identical bids (no race condition)'
+    );
+
+    // Real-time Socket.IO integration test on ephemeral localhost port
+    try {
+      const { setupSocketServer } = await import('./socket');
+      const socketServer = http.createServer(app);
+      const io = setupSocketServer(socketServer);
+
+      await new Promise<void>((resolve, reject) => {
+        socketServer.once('error', reject);
+        socketServer.listen(0, '127.0.0.1', () => resolve());
+      });
+
+      const address = socketServer.address() as { port: number };
+      const { io: ioClient } = await import(
+        '../../admin-dashboard/node_modules/socket.io-client/build/esm/index.js'
+      );
+
+      const projectorSocket = ioClient(`http://127.0.0.1:${address.port}`, {
+        transports: ['websocket'],
+      });
+      const managerSocket = ioClient(`http://127.0.0.1:${address.port}`, {
+        transports: ['websocket'],
+        auth: { token: mgr2Token },
+      });
+
+      await Promise.all([
+        new Promise<void>((resolve) => projectorSocket.on('connect', () => resolve())),
+        new Promise<void>((resolve) => managerSocket.on('connect', () => resolve())),
+      ]);
+      assert(projectorSocket.connected && managerSocket.connected, 'Real-time Socket.IO projector & manager clients connect cleanly');
+
+      // Test join:auction snapshot & privacy
+      const initialSnapshot: any = await new Promise((resolve) => {
+        projectorSocket.once('auction:state', resolve);
+        projectorSocket.emit('join:auction', { auctionId });
+      });
+      assert(
+        initialSnapshot?.currentPlayer?.fullName === 'Marcus Sterling',
+        'Socket.IO join:auction immediately sends current stage state'
+      );
+      assert(
+        !('phoneNumber' in (initialSnapshot?.currentPlayer || {})),
+        'Socket.IO auction:state strictly omits private player contact data'
+      );
+
+      // Test invalid token bid rejection over Socket.IO
+      const invalidSocketReject: any = await new Promise((resolve) => {
+        managerSocket.once('bid:rejected', resolve);
+        managerSocket.emit('bid:place', { auctionId, amount: 150000, token: 'invalid-jwt-token' });
+      });
+      assert(
+        Boolean(invalidSocketReject?.message),
+        'Socket.IO bid:place rejects forged or invalid manager JWT'
+      );
+
+      // Test valid live bid over Socket.IO & broadcast to projector
+      const bidBroadcastPromise = new Promise<any>((resolve, reject) => {
+        const t = setTimeout(() => reject(new Error('Timed out waiting for bid:placed')), 4000);
+        projectorSocket.once('bid:placed', (d: any) => {
+          clearTimeout(t);
+          resolve(d);
+        });
+      });
+      const bidAcceptedPromise = new Promise<any>((resolve, reject) => {
+        const t = setTimeout(() => reject(new Error('Timed out waiting for bid:accepted')), 4000);
+        managerSocket.once('bid:accepted', (d: any) => {
+          clearTimeout(t);
+          resolve(d);
+        });
+        managerSocket.once('bid:rejected', (d: any) => {
+          clearTimeout(t);
+          reject(new Error(`Unexpected bid:rejected: ${d?.message}`));
+        });
+      });
+      managerSocket.emit('bid:place', {
+        auctionId,
+        amount: 150000,
+        token: mgr2Token,
+      });
+      const [acceptedEvt, broadcastEvt] = await Promise.all([
+        bidAcceptedPromise,
+        bidBroadcastPromise,
+      ]);
+      assert(acceptedEvt?.bid?.amount === 150000, 'Socket.IO manager receives bid:accepted for $150,000');
+      assert(
+        broadcastEvt?.currentHighestBid === 150000 && broadcastEvt?.leadingTeam?.name === 'Apex Predators',
+        'Socket.IO projector receives real-time bid:placed broadcast immediately'
+      );
+
+      // Verify socket reconnection snapshot restores current highest bid cleanly
+      projectorSocket.disconnect();
+      projectorSocket.connect();
+      const reconnectSnapshot: any = await new Promise((resolve, reject) => {
+        const t = setTimeout(() => reject(new Error('Timed out waiting for reconnect auction:state')), 4000);
+        projectorSocket.once('connect', () => {
+          projectorSocket.once('auction:state', (d: any) => {
+            clearTimeout(t);
+            resolve(d);
+          });
+          projectorSocket.emit('join:auction', { auctionId });
+        });
+      });
+      assert(
+        reconnectSnapshot?.auction?.currentHighestBid === 150000,
+        'Reconnecting Socket.IO client immediately restores live $150,000 highest bid'
+      );
+
+      projectorSocket.disconnect();
+      managerSocket.disconnect();
+      // Stop active countdown timer before shutting down test server
+      await callExpress('PATCH', `/api/admin/auctions/${auctionId}/pause`, authHeaders);
+      io.close();
+      await new Promise<void>((resolve) => socketServer.close(() => resolve()));
+    } catch (sockErr: any) {
+      console.error('Socket.IO test failure:', sockErr?.message || sockErr);
+      assert(false, 'Socket.IO real-time integration suite executed cleanly', sockErr?.message);
+    }
+
     console.log('\n======================================================');
     console.log(`📊 TEST SUITE SUMMARY: ${passedCount} PASSED, ${failedCount} FAILED`);
     console.log('======================================================\n');

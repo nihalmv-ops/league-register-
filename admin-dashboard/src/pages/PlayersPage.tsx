@@ -1,244 +1,97 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Card } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { SearchBar } from '../components/common/SearchBar';
 import { Modal } from '../components/common/Modal';
 import { EmptyState } from '../components/common/EmptyState';
-import { Player, PlayerPosition, PlayerTier, AuctionStatus } from '../types/football';
+import { StatCardSkeleton } from '../components/common/LoadingSkeleton';
 import {
-  Users,
+  playerService,
+  PlayerApplication,
+  PlayingPosition,
+} from '../services/playerService';
+import { resolveMediaUrl } from '../services/api';
+import {
   Grid,
   List,
-  Crosshair,
-  Compass,
-  Shield,
-  ShieldAlert,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 
-const mockPlayers: Player[] = [
-  {
-    id: 'p-1',
-    name: 'Mateo Rossi',
-    jerseyNumber: 10,
-    position: 'FWD',
-    tier: 'Platinum',
-    age: 24,
-    nationality: 'Argentina',
-    currentClub: 'Buenos Aires Athletic',
-    basePrice: 200000,
-    soldPrice: 380000,
-    teamId: 't-1',
-    teamName: 'Thunder Strikers FC',
-    auctionStatus: 'sold',
-    overallRating: 88,
-    stats: { pace: 91, shooting: 89, passing: 84, dribbling: 90, defending: 42, physical: 76 },
-    preferredFoot: 'Left',
-    matchesPlayed: 32,
-    goals: 26,
-    assists: 11,
-    registeredDate: '2026-10-14',
-  },
-  {
-    id: 'p-2',
-    name: 'Julian Draxler',
-    jerseyNumber: 8,
-    position: 'MID',
-    tier: 'Platinum',
-    age: 26,
-    nationality: 'Germany',
-    currentClub: 'Munich Dynamics',
-    basePrice: 180000,
-    soldPrice: 310000,
-    teamId: 't-2',
-    teamName: 'Apex Predators',
-    auctionStatus: 'sold',
-    overallRating: 86,
-    stats: { pace: 80, shooting: 82, passing: 91, dribbling: 87, defending: 68, physical: 79 },
-    preferredFoot: 'Right',
-    matchesPlayed: 38,
-    goals: 12,
-    assists: 18,
-    registeredDate: '2026-10-18',
-  },
-  {
-    id: 'p-3',
-    name: 'Tariq Al-Mansoor',
-    jerseyNumber: 4,
-    position: 'DEF',
-    tier: 'Gold',
-    age: 27,
-    nationality: 'Morocco',
-    currentClub: 'Atlas Lions',
-    basePrice: 140000,
-    soldPrice: 220000,
-    teamId: 't-3',
-    teamName: 'Metro City United',
-    auctionStatus: 'sold',
-    overallRating: 84,
-    stats: { pace: 82, shooting: 50, passing: 75, dribbling: 71, defending: 88, physical: 89 },
-    preferredFoot: 'Right',
-    matchesPlayed: 40,
-    goals: 4,
-    assists: 3,
-    registeredDate: '2026-10-21',
-  },
-  {
-    id: 'p-4',
-    name: 'Alexander Lindqvist',
-    jerseyNumber: 1,
-    position: 'GK',
-    tier: 'Gold',
-    age: 28,
-    nationality: 'Sweden',
-    currentClub: 'Nordic Titans',
-    basePrice: 130000,
-    soldPrice: 190000,
-    teamId: 't-4',
-    teamName: 'Red Dragons SC',
-    auctionStatus: 'sold',
-    overallRating: 83,
-    stats: { pace: 55, shooting: 30, passing: 78, dribbling: 50, defending: 86, physical: 82 },
-    preferredFoot: 'Right',
-    matchesPlayed: 34,
-    goals: 0,
-    assists: 1,
-    cleanSheets: 14,
-    registeredDate: '2026-10-24',
-  },
-  {
-    id: 'p-5',
-    name: 'Kofi Mensah',
-    jerseyNumber: 7,
-    position: 'FWD',
-    tier: 'Gold',
-    age: 21,
-    nationality: 'Ghana',
-    currentClub: 'Accra Stars',
-    basePrice: 120000,
-    auctionStatus: 'upcoming',
-    overallRating: 81,
-    stats: { pace: 94, shooting: 80, passing: 74, dribbling: 85, defending: 38, physical: 72 },
-    preferredFoot: 'Right',
-    matchesPlayed: 28,
-    goals: 19,
-    assists: 7,
-    registeredDate: '2026-11-01',
-  },
-  {
-    id: 'p-6',
-    name: 'Lucas Ferreira',
-    jerseyNumber: 6,
-    position: 'MID',
-    tier: 'Gold',
-    age: 23,
-    nationality: 'Brazil',
-    currentClub: 'Santos Porto',
-    basePrice: 130000,
-    auctionStatus: 'upcoming',
-    overallRating: 82,
-    stats: { pace: 78, shooting: 76, passing: 86, dribbling: 84, defending: 74, physical: 77 },
-    preferredFoot: 'Both',
-    matchesPlayed: 31,
-    goals: 8,
-    assists: 14,
-    registeredDate: '2026-11-04',
-  },
-  {
-    id: 'p-7',
-    name: 'Liam Gallagher',
-    jerseyNumber: 5,
-    position: 'DEF',
-    tier: 'Silver',
-    age: 25,
-    nationality: 'Ireland',
-    currentClub: 'Dublin Rovers',
-    basePrice: 80000,
-    auctionStatus: 'upcoming',
-    overallRating: 78,
-    stats: { pace: 73, shooting: 45, passing: 70, dribbling: 66, defending: 81, physical: 84 },
-    preferredFoot: 'Left',
-    matchesPlayed: 29,
-    goals: 2,
-    assists: 1,
-    registeredDate: '2026-11-08',
-  },
-  {
-    id: 'p-8',
-    name: 'Kenji Takahashi',
-    jerseyNumber: 11,
-    position: 'FWD',
-    tier: 'Silver',
-    age: 22,
-    nationality: 'Japan',
-    currentClub: 'Tokyo Frontale',
-    basePrice: 85000,
-    auctionStatus: 'unsold',
-    overallRating: 77,
-    stats: { pace: 89, shooting: 76, passing: 72, dribbling: 81, defending: 44, physical: 68 },
-    preferredFoot: 'Right',
-    matchesPlayed: 26,
-    goals: 11,
-    assists: 6,
-    registeredDate: '2026-11-09',
-  },
-];
+const calculateAge = (dob?: string): number => {
+  if (!dob) return 22;
+  const birth = new Date(dob);
+  if (isNaN(birth.getTime())) return 22;
+  const now = new Date();
+  let age = now.getFullYear() - birth.getFullYear();
+  const m = now.getMonth() - birth.getMonth();
+  if (m < 0 || (m === 0 && now.getDate() < birth.getDate())) age--;
+  return Math.max(15, age);
+};
 
 export const PlayersPage: React.FC = () => {
-  const [searchTerm, setSearchTerm] = useState('');
-  const [positionFilter, setPositionFilter] = useState<string>('ALL');
-  const [tierFilter, setTierFilter] = useState<string>('ALL');
-  const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [players, setPlayers] = useState<PlayerApplication[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [positionFilter, setPositionFilter] = useState<PlayingPosition | 'ALL'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED'>('ALL');
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
-  const [selectedPlayer, setSelectedPlayer] = useState<Player | null>(null);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedPlayer, setSelectedPlayer] = useState<PlayerApplication | null>(null);
 
-  const filteredPlayers = mockPlayers.filter((p) => {
-    const matchesSearch =
-      p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.nationality.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (p.currentClub && p.currentClub.toLowerCase().includes(searchTerm.toLowerCase()));
+  const loadPlayers = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const res = await playerService.getPlayers({
+        search: searchQuery.trim() || undefined,
+        position: positionFilter !== 'ALL' ? positionFilter : undefined,
+        status: statusFilter !== 'ALL' ? statusFilter : undefined,
+        page,
+        limit: 12,
+      });
+      setPlayers(res.players);
+      setTotalPages(Math.max(1, res.pagination.pages));
+      setTotalCount(res.pagination.total);
+    } catch (err: any) {
+      setError(err.message || 'Failed to load players database');
+    } finally {
+      setLoading(false);
+    }
+  }, [searchQuery, positionFilter, statusFilter, page]);
 
-    const matchesPosition = positionFilter === 'ALL' || p.position === positionFilter;
-    const matchesTier = tierFilter === 'ALL' || p.tier === tierFilter;
-    const matchesStatus = statusFilter === 'ALL' || p.auctionStatus === statusFilter;
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      loadPlayers();
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [loadPlayers]);
 
-    return matchesSearch && matchesPosition && matchesTier && matchesStatus;
-  });
-
-  const getPositionIcon = (pos: PlayerPosition) => {
+  const getPositionBadge = (pos: PlayingPosition) => {
     switch (pos) {
-      case 'FWD':
-        return <Crosshair className="w-3.5 h-3.5 text-rose-400" />;
-      case 'MID':
-        return <Compass className="w-3.5 h-3.5 text-orange-400" />;
-      case 'DEF':
-        return <Shield className="w-3.5 h-3.5 text-blue-400" />;
-      case 'GK':
-        return <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />;
+      case 'Goalkeeper':
+        return <Badge variant="yellow" size="sm">GK</Badge>;
+      case 'Defender':
+        return <Badge variant="blue" size="sm">DEF</Badge>;
+      case 'Midfielder':
+        return <Badge variant="green" size="sm">MID</Badge>;
+      case 'Forward':
+        return <Badge variant="red" size="sm">FWD</Badge>;
     }
   };
 
-  const getTierBadge = (tier: PlayerTier) => {
-    switch (tier) {
-      case 'Platinum':
-        return <Badge variant="purple" size="sm">Platinum Tier</Badge>;
-      case 'Gold':
-        return <Badge variant="yellow" size="sm">Gold Tier</Badge>;
-      case 'Silver':
-        return <Badge variant="slate" size="sm">Silver Tier</Badge>;
-      case 'Bronze':
-        return <Badge variant="slate" size="sm">Bronze Tier</Badge>;
-    }
-  };
-
-  const getStatusBadge = (status: AuctionStatus) => {
+  const getStatusBadge = (status: string) => {
     switch (status) {
-      case 'sold':
-        return <Badge variant="green" size="sm" dot>Sold</Badge>;
-      case 'upcoming':
-        return <Badge variant="blue" size="sm">In Auction Pool</Badge>;
-      case 'unsold':
-        return <Badge variant="red" size="sm">Unsold / Re-auction</Badge>;
+      case 'APPROVED':
+        return <Badge variant="green" size="sm" dot>APPROVED</Badge>;
+      case 'PENDING':
+        return <Badge variant="yellow" size="sm" dot>PENDING</Badge>;
+      case 'REJECTED':
+        return <Badge variant="red" size="sm">REJECTED</Badge>;
       default:
         return <Badge variant="slate" size="sm">{status}</Badge>;
     }
@@ -246,266 +99,210 @@ export const PlayersPage: React.FC = () => {
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
-      {/* Page Header */}
+      {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight flex items-center gap-2">
-            <span>Player Roster & Auction Pool</span>
-            <span className="text-xs font-mono text-orange-400 bg-orange-500/10 px-2 py-0.5 rounded-md border border-orange-500/20">
-              {filteredPlayers.length} / {mockPlayers.length} Loaded
+            <span>Players Scouting Database</span>
+            <span className="text-xs font-mono text-orange-400 bg-orange-500/10 px-2.5 py-0.5 rounded-md border border-orange-500/20">
+              {totalCount} Players
             </span>
           </h2>
           <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
-            Verified players cataloged for franchise bidding and squad drafting.
+            Search verified candidates, filter by position and clearance status, and inspect profiles.
           </p>
         </div>
 
-        {/* View Toggle */}
-        <div className="flex items-center gap-1 bg-pitch-darker p-1 rounded-xl border border-pitch-border">
+        <div className="flex items-center gap-2 bg-pitch-darker p-1 rounded-xl border border-pitch-border">
           <button
             onClick={() => setViewMode('grid')}
-            className={`p-1.5 rounded-lg transition-colors ${
+            className={`p-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all ${
               viewMode === 'grid'
-                ? 'bg-orange-500/20 text-orange-400'
+                ? 'bg-football-accent text-slate-950 shadow-pitch-glow'
                 : 'text-slate-400 hover:text-white'
             }`}
-            title="Grid view"
           >
-            <Grid className="w-4 h-4" />
+            <Grid className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Grid</span>
           </button>
           <button
             onClick={() => setViewMode('table')}
-            className={`p-1.5 rounded-lg transition-colors ${
+            className={`p-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all ${
               viewMode === 'table'
-                ? 'bg-orange-500/20 text-orange-400'
+                ? 'bg-football-accent text-slate-950 shadow-pitch-glow'
                 : 'text-slate-400 hover:text-white'
             }`}
-            title="Table view"
           >
-            <List className="w-4 h-4" />
+            <List className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Table</span>
           </button>
         </div>
       </div>
 
-      {/* Filter and Search Bar */}
-      <Card padding="sm" className="space-y-3">
-        <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
+      {/* Filters */}
+      <Card padding="sm" className="bg-pitch-darker/80">
+        <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
           <SearchBar
-            value={searchTerm}
-            onChange={setSearchTerm}
-            placeholder="Search player name, nationality, club..."
-            className="flex-1"
+            value={searchQuery}
+            onChange={(val) => {
+              setSearchQuery(val);
+              setPage(1);
+            }}
+            placeholder="Search by player name, Registration ID, or email..."
+            className="lg:w-80"
           />
 
-          {/* Position Filters */}
-          <div className="flex items-center gap-1 overflow-x-auto pb-1 lg:pb-0">
-            {['ALL', 'FWD', 'MID', 'DEF', 'GK'].map((pos) => (
-              <button
-                key={pos}
-                onClick={() => setPositionFilter(pos)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors ${
-                  positionFilter === pos
-                    ? 'bg-football-accent text-slate-950 font-bold shadow-pitch-glow'
-                    : 'bg-pitch-darker text-slate-400 hover:text-white border border-pitch-border'
-                }`}
-              >
-                {pos}
-              </button>
-            ))}
-          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-1.5 bg-pitch-dark p-1 rounded-xl border border-pitch-border">
+              {(['ALL', 'Goalkeeper', 'Defender', 'Midfielder', 'Forward'] as const).map((pos) => (
+                <button
+                  key={pos}
+                  onClick={() => {
+                    setPositionFilter(pos);
+                    setPage(1);
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
+                    positionFilter === pos
+                      ? 'bg-orange-500/20 text-orange-400 border border-orange-500/30'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {pos === 'ALL' ? 'All Pos' : pos.slice(0, 3).toUpperCase()}
+                </button>
+              ))}
+            </div>
 
-          {/* Status Filters */}
-          <div className="flex items-center gap-1">
-            {['ALL', 'sold', 'upcoming', 'unsold'].map((st) => (
-              <button
-                key={st}
-                onClick={() => setStatusFilter(st)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold capitalize whitespace-nowrap transition-colors ${
-                  statusFilter === st
-                    ? 'bg-pitch-card text-orange-400 border border-orange-500/40'
-                    : 'bg-pitch-darker text-slate-400 hover:text-white border border-pitch-border'
-                }`}
-              >
-                {st}
-              </button>
-            ))}
+            <select
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value as any);
+                setPage(1);
+              }}
+              className="bg-pitch-dark border border-pitch-border rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-200 focus:outline-none focus:border-football-accent"
+            >
+              <option value="ALL">All Statuses</option>
+              <option value="APPROVED">Approved Only</option>
+              <option value="PENDING">Pending Only</option>
+              <option value="REJECTED">Rejected Only</option>
+            </select>
           </div>
         </div>
       </Card>
 
-      {/* Empty State */}
-      {filteredPlayers.length === 0 ? (
+      {error && (
+        <Card className="p-6 border-rose-500/40 bg-rose-950/30 text-center space-y-3">
+          <p className="text-sm text-rose-300">{error}</p>
+          <Button variant="outline" size="sm" onClick={loadPlayers}>
+            Retry
+          </Button>
+        </Card>
+      )}
+
+      {loading ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <StatCardSkeleton key={i} />
+          ))}
+        </div>
+      ) : players.length === 0 ? (
         <EmptyState
-          title="No players found"
-          description="Try broadening your search term or adjusting the position/tier filter criteria."
-          icon={Users}
-          actionText="Reset All Filters"
+          title="No players matched your filters"
+          description="Try resetting search terms or filtering across all positions."
+          actionText="Clear All Filters"
           onAction={() => {
-            setSearchTerm('');
+            setSearchQuery('');
             setPositionFilter('ALL');
-            setTierFilter('ALL');
             setStatusFilter('ALL');
+            setPage(1);
           }}
         />
       ) : viewMode === 'grid' ? (
-        /* Grid Cards View */
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {filteredPlayers.map((player) => (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+          {players.map((player) => (
             <Card
-              key={player.id}
+              key={player._id}
               hover
-              glow
-              className="cursor-pointer flex flex-col justify-between group"
-              onClick={() => setSelectedPlayer(player)}
+              className="flex flex-col justify-between group border-pitch-border hover:border-orange-500/40"
             >
               <div>
-                {/* Card Top: Overall Rating & Tier */}
                 <div className="flex items-start justify-between mb-3">
-                  <div className="flex items-center gap-2">
-                    <div className="w-9 h-9 rounded-xl bg-pitch-darker border border-pitch-border flex items-center justify-center font-black text-sm text-orange-400 group-hover:border-orange-500/50 group-hover:shadow-pitch-glow transition-all">
-                      {player.overallRating}
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-1 text-xs font-bold text-slate-200">
-                        {getPositionIcon(player.position)}
-                        <span>{player.position}</span>
-                      </div>
-                      <span className="text-[10px] text-slate-400">
-                        {player.nationality}
-                      </span>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <img
+                      src={resolveMediaUrl(player.photoUrl)}
+                      alt={player.fullName}
+                      className="w-12 h-12 rounded-xl object-cover border border-pitch-border bg-pitch-darker shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-bold text-white group-hover:text-orange-300 transition-colors truncate">
+                        {player.fullName}
+                      </h3>
+                      <p className="text-[11px] text-slate-400 font-mono truncate">
+                        {player.registrationId}
+                      </p>
                     </div>
                   </div>
-                  {getStatusBadge(player.auctionStatus)}
+                  {getPositionBadge(player.playingPosition)}
                 </div>
 
-                {/* Player Name and Club */}
-                <h3 className="text-base font-extrabold text-white group-hover:text-orange-400 transition-colors truncate">
-                  {player.name}
-                </h3>
-                <p className="text-xs text-slate-400 truncate">
-                  {player.currentClub || 'Free Agent'} • Age {player.age}
-                </p>
-
-                {/* FIFA-style Stat Badges */}
-                <div className="grid grid-cols-3 gap-1.5 mt-4 py-2 border-y border-pitch-border/50 text-[11px] font-mono">
-                  <div className="bg-pitch-darker/80 p-1 rounded-lg text-center">
-                    <span className="text-slate-400 block text-[9px]">PAC</span>
-                    <span className="font-bold text-slate-200">{player.stats.pace}</span>
+                <div className="grid grid-cols-2 gap-2 text-xs p-2.5 rounded-xl bg-pitch-darker border border-pitch-border mb-3">
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">Age</span>
+                    <span className="font-bold text-white">{calculateAge(player.dateOfBirth)} yrs</span>
                   </div>
-                  <div className="bg-pitch-darker/80 p-1 rounded-lg text-center">
-                    <span className="text-slate-400 block text-[9px]">SHO</span>
-                    <span className="font-bold text-slate-200">{player.stats.shooting}</span>
-                  </div>
-                  <div className="bg-pitch-darker/80 p-1 rounded-lg text-center">
-                    <span className="text-slate-400 block text-[9px]">PAS</span>
-                    <span className="font-bold text-slate-200">{player.stats.passing}</span>
-                  </div>
-                  <div className="bg-pitch-darker/80 p-1 rounded-lg text-center">
-                    <span className="text-slate-400 block text-[9px]">DRI</span>
-                    <span className="font-bold text-slate-200">{player.stats.dribbling}</span>
-                  </div>
-                  <div className="bg-pitch-darker/80 p-1 rounded-lg text-center">
-                    <span className="text-slate-400 block text-[9px]">DEF</span>
-                    <span className="font-bold text-slate-200">{player.stats.defending}</span>
-                  </div>
-                  <div className="bg-pitch-darker/80 p-1 rounded-lg text-center">
-                    <span className="text-slate-400 block text-[9px]">PHY</span>
-                    <span className="font-bold text-slate-200">{player.stats.physical}</span>
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">Auction Status</span>
+                    <span className="font-bold text-orange-400 uppercase text-[11px]">
+                      {player.auctionStatus || 'upcoming'}
+                    </span>
                   </div>
                 </div>
               </div>
 
-              {/* Card Footer: Pricing & Team */}
-              <div className="mt-4 pt-3 flex items-center justify-between text-xs">
-                <div>
-                  <span className="text-[10px] text-slate-400 block">
-                    {player.auctionStatus === 'sold' ? 'Sold Price' : 'Base Price'}
-                  </span>
-                  <span className="font-mono font-bold text-orange-400">
-                    ${(player.soldPrice || player.basePrice).toLocaleString()}
-                  </span>
-                </div>
-
-                {player.teamName ? (
-                  <span className="text-[10px] font-bold text-purple-400 bg-purple-500/10 px-2 py-0.5 rounded-lg border border-purple-500/20 truncate max-w-[110px]">
-                    {player.teamName}
-                  </span>
-                ) : (
-                  <span className="text-[10px] text-slate-400 bg-pitch-darker px-2 py-0.5 rounded-lg border border-pitch-border">
-                    Pool Draft
-                  </span>
-                )}
+              <div className="pt-3 border-t border-pitch-border/70 flex items-center justify-between">
+                {getStatusBadge(player.status)}
+                <Button variant="ghost" size="sm" onClick={() => setSelectedPlayer(player)}>
+                  Inspect
+                </Button>
               </div>
             </Card>
           ))}
         </div>
       ) : (
-        /* Table View */
-        <Card className="overflow-hidden" padding="none">
+        <Card padding="none" className="overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-pitch-border bg-pitch-darker text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  <th className="py-3 px-4">Player</th>
-                  <th className="py-3 px-4">Position</th>
-                  <th className="py-3 px-4">OVR</th>
-                  <th className="py-3 px-4">Tier</th>
-                  <th className="py-3 px-4">Base Price</th>
-                  <th className="py-3 px-4">Sold Price</th>
-                  <th className="py-3 px-4">Team</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
+                <tr className="border-b border-pitch-border bg-pitch-darker text-[11px] font-bold text-slate-400 uppercase">
+                  <th className="py-3.5 px-4">Player</th>
+                  <th className="py-3.5 px-3">Pos</th>
+                  <th className="py-3.5 px-3">Age</th>
+                  <th className="py-3.5 px-3">Reg ID</th>
+                  <th className="py-3.5 px-3">Approval</th>
+                  <th className="py-3.5 px-3">Auction Pool</th>
+                  <th className="py-3.5 px-4 text-right">Details</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-pitch-border/50">
-                {filteredPlayers.map((player) => (
-                  <tr
-                    key={player.id}
-                    className="hover:bg-pitch-cardHover transition-colors cursor-pointer"
-                    onClick={() => setSelectedPlayer(player)}
-                  >
-                    <td className="py-3 px-4">
-                      <div className="font-bold text-white">{player.name}</div>
-                      <div className="text-[10px] text-slate-400">
-                        {player.nationality} • Age {player.age}
-                      </div>
+              <tbody className="divide-y divide-pitch-border/60 text-slate-300">
+                {players.map((p) => (
+                  <tr key={p._id} className="hover:bg-pitch-darker/50">
+                    <td className="py-3 px-4 flex items-center gap-3">
+                      <img
+                        src={resolveMediaUrl(p.photoUrl)}
+                        alt={p.fullName}
+                        className="w-8 h-8 rounded-lg object-cover border border-pitch-border"
+                      />
+                      <span className="font-bold text-white">{p.fullName}</span>
                     </td>
-                    <td className="py-3 px-4 font-semibold text-slate-200">
-                      <div className="flex items-center gap-1.5">
-                        {getPositionIcon(player.position)}
-                        <span>{player.position}</span>
-                      </div>
+                    <td className="py-3 px-3">{getPositionBadge(p.playingPosition)}</td>
+                    <td className="py-3 px-3">{calculateAge(p.dateOfBirth)}</td>
+                    <td className="py-3 px-3 font-mono">{p.registrationId}</td>
+                    <td className="py-3 px-3">{getStatusBadge(p.status)}</td>
+                    <td className="py-3 px-3 uppercase font-mono text-orange-400">
+                      {p.auctionStatus || 'upcoming'}
                     </td>
-                    <td className="py-3 px-4">
-                      <span className="font-extrabold text-orange-400 font-mono">
-                        {player.overallRating}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4">{getTierBadge(player.tier)}</td>
-                    <td className="py-3 px-4 font-mono text-slate-300">
-                      ${player.basePrice.toLocaleString()}
-                    </td>
-                    <td className="py-3 px-4 font-mono font-bold text-orange-400">
-                      {player.soldPrice ? `$${player.soldPrice.toLocaleString()}` : '-'}
-                    </td>
-                    <td className="py-3 px-4">
-                      {player.teamName ? (
-                        <span className="text-purple-400 font-semibold">{player.teamName}</span>
-                      ) : (
-                        <span className="text-slate-400">-</span>
-                      )}
-                    </td>
-                    <td className="py-3 px-4">{getStatusBadge(player.auctionStatus)}</td>
                     <td className="py-3 px-4 text-right">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedPlayer(player);
-                        }}
-                      >
-                        Inspect
+                      <Button variant="ghost" size="sm" onClick={() => setSelectedPlayer(p)}>
+                        View
                       </Button>
                     </td>
                   </tr>
@@ -516,108 +313,84 @@ export const PlayersPage: React.FC = () => {
         </Card>
       )}
 
-      {/* Player Detail Modal */}
+      {/* Pagination */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between pt-2">
+          <span className="text-xs text-slate-400">
+            Page <strong className="text-white">{page}</strong> of{' '}
+            <strong className="text-white">{totalPages}</strong> ({totalCount} total)
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page <= 1}
+              icon={ChevronLeft}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              Prev
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page >= totalPages}
+              icon={ChevronRight}
+              iconPosition="right"
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            >
+              Next
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Player Modal */}
       <Modal
-        isOpen={!!selectedPlayer}
+        isOpen={Boolean(selectedPlayer)}
         onClose={() => setSelectedPlayer(null)}
-        title={selectedPlayer?.name || 'Player Profile'}
-        subtitle={`${selectedPlayer?.position} • ${selectedPlayer?.nationality} • ${selectedPlayer?.currentClub || 'Free Agent'}`}
-        maxWidth="lg"
-        footer={
-          <Button variant="secondary" size="sm" onClick={() => setSelectedPlayer(null)}>
-            Close Profile
-          </Button>
-        }
+        title="Player Scouting Profile"
       >
         {selectedPlayer && (
-          <div className="space-y-5">
-            {/* Header profile highlights */}
-            <div className="flex items-center justify-between p-4 rounded-xl bg-pitch-dark border border-pitch-border">
-              <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-xl bg-orange-500/10 border border-orange-500/30 flex items-center justify-center font-black text-xl text-orange-400 shadow-pitch-glow">
-                  {selectedPlayer.overallRating}
-                </div>
-                <div>
-                  <h4 className="text-sm font-bold text-white flex items-center gap-2">
-                    {selectedPlayer.name}
-                    {getTierBadge(selectedPlayer.tier)}
-                  </h4>
-                  <p className="text-xs text-slate-400">
-                    Preferred Foot: {selectedPlayer.preferredFoot} • Matches: {selectedPlayer.matchesPlayed}
-                  </p>
+          <div className="space-y-4 text-xs">
+            <div className="flex items-center gap-4 p-4 rounded-xl bg-pitch-darker border border-pitch-border">
+              <img
+                src={resolveMediaUrl(selectedPlayer.photoUrl)}
+                alt={selectedPlayer.fullName}
+                className="w-16 h-16 rounded-2xl object-cover border border-pitch-border"
+              />
+              <div>
+                <h3 className="text-lg font-black text-white">{selectedPlayer.fullName}</h3>
+                <p className="text-slate-400 font-mono">{selectedPlayer.registrationId}</p>
+                <div className="flex items-center gap-2 mt-1.5">
+                  {getPositionBadge(selectedPlayer.playingPosition)}
+                  {getStatusBadge(selectedPlayer.status)}
                 </div>
               </div>
-              {getStatusBadge(selectedPlayer.auctionStatus)}
             </div>
 
-            {/* Financials */}
-            <div className="grid grid-cols-2 gap-3 text-xs">
+            <div className="grid grid-cols-2 gap-3">
               <div className="p-3 rounded-xl bg-pitch-card border border-pitch-border">
-                <span className="text-slate-400 text-[11px] block">Auction Base Price</span>
-                <span className="text-base font-extrabold text-slate-200 font-mono">
-                  ${selectedPlayer.basePrice.toLocaleString()}
+                <span className="text-slate-400 block text-[10px]">Date of Birth</span>
+                <span className="font-bold text-white">
+                  {new Date(selectedPlayer.dateOfBirth).toLocaleDateString()} ({calculateAge(selectedPlayer.dateOfBirth)} yrs)
                 </span>
               </div>
               <div className="p-3 rounded-xl bg-pitch-card border border-pitch-border">
-                <span className="text-slate-400 text-[11px] block">Drafted / Sold Value</span>
-                <span className="text-base font-extrabold text-orange-400 font-mono">
-                  {selectedPlayer.soldPrice
-                    ? `$${selectedPlayer.soldPrice.toLocaleString()}`
-                    : 'Awaiting Auction Stage'}
+                <span className="text-slate-400 block text-[10px]">Contact</span>
+                <span className="font-bold text-white font-mono">{selectedPlayer.phoneNumber}</span>
+              </div>
+              <div className="p-3 rounded-xl bg-pitch-card border border-pitch-border">
+                <span className="text-slate-400 block text-[10px]">Base Price</span>
+                <span className="font-bold text-orange-400 font-mono">
+                  ${(selectedPlayer.basePrice || 50000).toLocaleString()}
                 </span>
               </div>
-            </div>
-
-            {/* In-depth Skill Metrics */}
-            <div>
-              <h5 className="text-xs font-bold text-slate-300 uppercase tracking-wider mb-2">
-                Technical & Physical Ratings
-              </h5>
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                {Object.entries(selectedPlayer.stats).map(([stat, val]) => (
-                  <div
-                    key={stat}
-                    className="p-2.5 rounded-lg bg-pitch-dark border border-pitch-border flex items-center justify-between"
-                  >
-                    <span className="uppercase font-semibold text-slate-400 text-[11px]">
-                      {stat}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-white font-mono">{val}</span>
-                      <div className="w-16 h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                        <div
-                          className="h-full bg-orange-500 rounded-full"
-                          style={{ width: `${val}%` }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                ))}
+              <div className="p-3 rounded-xl bg-pitch-card border border-pitch-border">
+                <span className="text-slate-400 block text-[10px]">Auction Pool Status</span>
+                <span className="font-bold text-white uppercase">
+                  {selectedPlayer.auctionStatus || 'upcoming'}
+                </span>
               </div>
-            </div>
-
-            {/* Performance Record */}
-            <div className="p-3 rounded-xl bg-pitch-dark border border-pitch-border flex justify-around text-center text-xs">
-              <div>
-                <span className="text-slate-400 text-[10px] block">Matches</span>
-                <span className="font-bold text-white text-sm">{selectedPlayer.matchesPlayed}</span>
-              </div>
-              <div>
-                <span className="text-slate-400 text-[10px] block">Goals</span>
-                <span className="font-bold text-orange-400 text-sm">{selectedPlayer.goals}</span>
-              </div>
-              <div>
-                <span className="text-slate-400 text-[10px] block">Assists</span>
-                <span className="font-bold text-blue-400 text-sm">{selectedPlayer.assists}</span>
-              </div>
-              {selectedPlayer.cleanSheets !== undefined && (
-                <div>
-                  <span className="text-slate-400 text-[10px] block">Clean Sheets</span>
-                  <span className="font-bold text-amber-400 text-sm">
-                    {selectedPlayer.cleanSheets}
-                  </span>
-                </div>
-              )}
             </div>
           </div>
         )}

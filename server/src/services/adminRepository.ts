@@ -96,4 +96,29 @@ export const adminRepository = {
       role: memAdmin.role,
     };
   },
+
+  async updatePassword(id: string, currentPassword: string, newPassword: string): Promise<boolean> {
+    if (mongoose.connection.readyState === 1 && mongoose.Types.ObjectId.isValid(id)) {
+      try {
+        const adminDoc = await Admin.findById(id);
+        if (!adminDoc) return false;
+        const matches = await adminDoc.comparePassword(currentPassword);
+        if (!matches) return false;
+        adminDoc.password = newPassword; // pre-save hook hashes securely
+        await adminDoc.save();
+        return true;
+      } catch (err: any) {
+        logger.warn('MongoDB Admin password update failed, falling back to memory:', err?.message);
+      }
+    }
+
+    await initDefaultInMemoryAdmin();
+    const memAdmin = inMemoryAdmins.find((a) => a.id === id);
+    if (!memAdmin) return false;
+    const matches = await bcrypt.compare(currentPassword, memAdmin.passwordHash);
+    if (!matches) return false;
+    const salt = await bcrypt.genSalt(10);
+    memAdmin.passwordHash = await bcrypt.hash(newPassword, salt);
+    return true;
+  },
 };

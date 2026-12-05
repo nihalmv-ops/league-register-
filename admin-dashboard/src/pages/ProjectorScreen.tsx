@@ -110,9 +110,9 @@ export const ProjectorScreen: React.FC = () => {
       if (!mounted) return;
       setOverlayStatus('SOLD');
       setSoldDetails({
-        teamName: data.winningTeamName,
+        teamName: data.winningTeam?.name || data.winningTeamName,
         finalPrice: data.finalPrice,
-        playerFullName: data.player?.fullName,
+        playerFullName: data.player?.name || data.player?.fullName,
       });
       setTimeout(() => {
         if (mounted) setOverlayStatus(null);
@@ -123,7 +123,7 @@ export const ProjectorScreen: React.FC = () => {
       if (!mounted) return;
       setOverlayStatus('UNSOLD');
       setSoldDetails({
-        playerFullName: data.player?.fullName,
+        playerFullName: data.player?.name || data.player?.fullName,
       });
       setTimeout(() => {
         if (mounted) setOverlayStatus(null);

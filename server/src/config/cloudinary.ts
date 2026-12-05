@@ -25,19 +25,20 @@ export interface UploadResult {
 }
 
 /**
- * Upload player profile photo to Cloudinary with automatic local fallback
+ * Shared image buffer upload helper (Cloudinary CDN with secure local disk fallback)
  */
-export async function uploadPlayerPhoto(
+async function uploadImageBuffer(
   fileBuffer: Buffer,
   originalFilename: string,
-  mimetype: string
+  mimetype: string,
+  subFolder: 'players' | 'teams',
+  filePrefix: string
 ): Promise<UploadResult> {
-  // If Cloudinary is configured, upload to Cloudinary CDN
   if (config.cloudinary.isConfigured) {
     return new Promise((resolve, reject) => {
       const uploadStream = cloudinary.uploader.upload_stream(
         {
-          folder: 'football_league/players',
+          folder: `football_league/${subFolder}`,
           resource_type: 'image',
           allowed_formats: ['jpg', 'jpeg', 'png'],
           transformation: [
@@ -48,9 +49,9 @@ export async function uploadPlayerPhoto(
         (error, result) => {
           if (error || !result) {
             logger.error('Cloudinary upload error:', error);
-            reject(new Error(error?.message || 'Failed to upload photo to Cloudinary'));
+            reject(new Error(error?.message || `Failed to upload ${filePrefix} image to Cloudinary`));
           } else {
-            logger.info(`Photo uploaded to Cloudinary: ${result.secure_url}`);
+            logger.info(`Image uploaded to Cloudinary (${subFolder}): ${result.secure_url}`);
             resolve({
               url: result.secure_url,
               publicId: result.public_id,
@@ -64,20 +65,20 @@ export async function uploadPlayerPhoto(
     });
   }
 
-  // Local uploads fallback
   try {
-    const playersDir = path.join(config.uploadDir, 'players');
-    if (!fs.existsSync(playersDir)) {
-      fs.mkdirSync(playersDir, { recursive: true });
+    const targetDir = path.join(config.uploadDir, subFolder);
+    if (!fs.existsSync(targetDir)) {
+      fs.mkdirSync(targetDir, { recursive: true });
     }
 
-    const ext = path.extname(originalFilename).toLowerCase() || (mimetype === 'image/png' ? '.png' : '.jpg');
+    const ext =
+      path.extname(originalFilename).toLowerCase() || (mimetype === 'image/png' ? '.png' : '.jpg');
     const randomHash = crypto.randomBytes(8).toString('hex');
-    const safeFilename = `player_${Date.now()}_${randomHash}${ext}`;
-    const destinationPath = path.join(playersDir, safeFilename);
+    const safeFilename = `${filePrefix}_${Date.now()}_${randomHash}${ext}`;
+    const destinationPath = path.join(targetDir, safeFilename);
 
     fs.writeFileSync(destinationPath, fileBuffer);
-    const publicUrl = `/uploads/players/${safeFilename}`;
+    const publicUrl = `/uploads/${subFolder}/${safeFilename}`;
 
     logger.info(`Photo saved locally to ${destinationPath} -> ${publicUrl}`);
     return {
@@ -86,7 +87,23 @@ export async function uploadPlayerPhoto(
       storage: 'local',
     };
   } catch (err: any) {
-    logger.error('Failed to write photo locally:', err);
-    throw new Error(`Failed to save photo locally: ${err?.message || err}`);
+    logger.error('Failed to write image locally:', err);
+    throw new Error(`Failed to save image locally: ${err?.message || err}`);
   }
+}
+
+export function uploadPlayerPhoto(
+  fileBuffer: Buffer,
+  originalFilename: string,
+  mimetype: string
+): Promise<UploadResult> {
+  return uploadImageBuffer(fileBuffer, originalFilename, mimetype, 'players', 'player');
+}
+
+export function uploadTeamLogo(
+  fileBuffer: Buffer,
+  originalFilename: string,
+  mimetype: string
+): Promise<UploadResult> {
+  return uploadImageBuffer(fileBuffer, originalFilename, mimetype, 'teams', 'team');
 }

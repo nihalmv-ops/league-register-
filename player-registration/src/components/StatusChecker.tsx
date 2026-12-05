@@ -46,7 +46,8 @@ export const StatusChecker: React.FC<StatusCheckerProps> = ({
       setError(null);
       setStatusData(null);
 
-      const res = await fetch(`/api/players/status/${encodeURIComponent(query)}`);
+      const apiBase = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '');
+      const res = await fetch(`${apiBase}/players/status/${encodeURIComponent(query)}`);
       const result = await res.json();
 
       if (!res.ok || !result.success) {

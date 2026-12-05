@@ -127,9 +127,10 @@ const PlayerSchema = new Schema<IPlayer>(
       default: null,
     },
     teamId: {
-      type: Schema.Types.ObjectId,
+      type: Schema.Types.Mixed,
       ref: 'Team',
       default: null,
+      index: true,
     },
     teamName: {
       type: String,
@@ -155,7 +156,10 @@ const PlayerSchema = new Schema<IPlayer>(
   }
 );
 
-// Compound text index for name and search
+// Compound text and query indexes for fast search, filtering, and squad lookups
 PlayerSchema.index({ fullName: 'text', email: 'text', registrationId: 'text' });
+PlayerSchema.index({ status: 1, auctionStatus: 1 });
+PlayerSchema.index({ status: 1, playingPosition: 1 });
+PlayerSchema.index({ teamId: 1, auctionStatus: 1 });
 
 export const Player = mongoose.model<IPlayer>('Player', PlayerSchema);

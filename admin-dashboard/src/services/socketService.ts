@@ -10,9 +10,14 @@ class SocketService {
       return this.socket;
     }
 
+    const apiEnv = import.meta.env.VITE_API_URL as string | undefined;
+    const derivedFromApi =
+      apiEnv && (apiEnv.startsWith('http://') || apiEnv.startsWith('https://'))
+        ? apiEnv.replace(/\/api\/?$/, '')
+        : undefined;
+
     const socketUrl =
-      import.meta.env.VITE_SOCKET_URL ||
-      (window.location.port === '5173' ? 'http://localhost:5000' : window.location.origin);
+      import.meta.env.VITE_SOCKET_URL || derivedFromApi || window.location.origin;
 
     this.socket = io(socketUrl, {
       transports: ['websocket', 'polling'],

@@ -1,55 +1,82 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Card } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';
+import { Button } from '../components/common/Button';
+import { StatCardSkeleton } from '../components/common/LoadingSkeleton';
+import {
+  teamService,
+  FranchiseTeam,
+  SquadPlayerItem,
+} from '../services/teamService';
+import { resolveMediaUrl } from '../services/api';
 
-interface SquadMember {
-  id: string;
-  name: string;
-  jersey: number;
-  position: 'GK' | 'DEF' | 'MID' | 'FWD';
-  rating: number;
-  acquiredPrice: number;
-  role: 'Captain' | 'Vice-Captain' | 'Starter' | 'Squad';
-  nationality: string;
-}
-
-const mockSquads: Record<string, { teamName: string; code: string; logo: string; purseSpent: number; formation: string; players: SquadMember[] }> = {
-  't-1': {
-    teamName: 'Thunder Strikers FC',
-    code: 'TSFC',
-    logo: '⚡',
-    purseSpent: 940000,
-    formation: '4-3-3 Attacking',
-    players: [
-      { id: 'sq-1', name: 'Alexander Lindqvist', jersey: 1, position: 'GK', rating: 83, acquiredPrice: 190000, role: 'Starter', nationality: 'Sweden' },
-      { id: 'sq-2', name: 'Tariq Al-Mansoor', jersey: 4, position: 'DEF', rating: 84, acquiredPrice: 220000, role: 'Captain', nationality: 'Morocco' },
-      { id: 'sq-3', name: 'Liam Gallagher', jersey: 5, position: 'DEF', rating: 78, acquiredPrice: 80000, role: 'Starter', nationality: 'Ireland' },
-      { id: 'sq-4', name: 'Julian Draxler', jersey: 8, position: 'MID', rating: 86, acquiredPrice: 310000, role: 'Vice-Captain', nationality: 'Germany' },
-      { id: 'sq-5', name: 'Lucas Ferreira', jersey: 6, position: 'MID', rating: 82, acquiredPrice: 130000, role: 'Starter', nationality: 'Brazil' },
-      { id: 'sq-6', name: 'Mateo Rossi', jersey: 10, position: 'FWD', rating: 88, acquiredPrice: 380000, role: 'Starter', nationality: 'Argentina' },
-      { id: 'sq-7', name: 'Kenji Takahashi', jersey: 11, position: 'FWD', rating: 77, acquiredPrice: 85000, role: 'Squad', nationality: 'Japan' },
-    ],
-  },
-  't-2': {
-    teamName: 'Apex Predators',
-    code: 'APEX',
-    logo: '🦅',
-    purseSpent: 810000,
-    formation: '4-2-3-1 Modern',
-    players: [
-      { id: 'sq-201', name: 'Hugo Bernard', jersey: 1, position: 'GK', rating: 82, acquiredPrice: 160000, role: 'Starter', nationality: 'France' },
-      { id: 'sq-202', name: 'Dmitri Volkov', jersey: 3, position: 'DEF', rating: 81, acquiredPrice: 150000, role: 'Starter', nationality: 'Serbia' },
-      { id: 'sq-203', name: 'Kofi Mensah', jersey: 7, position: 'FWD', rating: 81, acquiredPrice: 190000, role: 'Starter', nationality: 'Ghana' },
-      { id: 'sq-204', name: 'Arthur Pendelton', jersey: 10, position: 'MID', rating: 85, acquiredPrice: 280000, role: 'Captain', nationality: 'England' },
-      { id: 'sq-205', name: 'Samuel Etoile', jersey: 9, position: 'FWD', rating: 79, acquiredPrice: 120000, role: 'Squad', nationality: 'Cameroon' },
-      { id: 'sq-206', name: 'Leon Goretz', jersey: 4, position: 'DEF', rating: 80, acquiredPrice: 140000, role: 'Starter', nationality: 'Austria' },
-    ],
-  },
+const posShort: Record<string, string> = {
+  Goalkeeper: 'GK',
+  Defender: 'DEF',
+  Midfielder: 'MID',
+  Forward: 'FWD',
 };
 
+const posBadgeVariant: Record<string, 'yellow' | 'blue' | 'green' | 'red'> = {
+  Goalkeeper: 'yellow',
+  Defender: 'blue',
+  Midfielder: 'green',
+  Forward: 'red',
+};
+
+const isImageLogo = (logo?: string) =>
+  Boolean(logo && (logo.startsWith('http') || logo.startsWith('/uploads')));
+
 export const TeamSquadsPage: React.FC = () => {
-  const [selectedTeamId, setSelectedTeamId] = useState<string>('t-1');
-  const activeSquad = mockSquads[selectedTeamId] || mockSquads['t-1'];
+  const [teams, setTeams] = useState<FranchiseTeam[]>([]);
+  const [selectedTeamId, setSelectedTeamId] = useState<string>('');
+  const [activeTeam, setActiveTeam] = useState<FranchiseTeam | null>(null);
+  const [squadPlayers, setSquadPlayers] = useState<SquadPlayerItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const loadTeams = async () => {
+      try {
+        setLoading(true);
+        const list = await teamService.getFranchises();
+        setTeams(list);
+        if (list.length > 0) {
+          setSelectedTeamId(list[0].id);
+        }
+      } catch (err: any) {
+        setError(err.message || 'Failed to load franchises');
+      } finally {
+        setLoading(false);
+      }
+    };
+    loadTeams();
+  }, []);
+
+  useEffect(() => {
+    if (!selectedTeamId) return;
+    let mounted = true;
+    const loadSquad = async () => {
+      try {
+        setLoading(true);
+        setError(null);
+        const data = await teamService.getTeamSquad(selectedTeamId);
+        if (!mounted) return;
+        setActiveTeam(data.team);
+        setSquadPlayers(data.players);
+      } catch (err: any) {
+        if (mounted) setError(err.message || 'Failed to load squad');
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    };
+    loadSquad();
+    return () => {
+      mounted = false;
+    };
+  }, [selectedTeamId]);
+
+  const spentTotal = squadPlayers.reduce((sum, p) => sum + (p.soldPrice || 0), 0);
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
@@ -57,197 +84,198 @@ export const TeamSquadsPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight flex items-center gap-2">
-            <span>Team Squads & Tactical Formations</span>
+            <span>Team Squads & Purchased Rosters</span>
             <span className="text-xs font-mono text-orange-400 bg-orange-500/10 px-2.5 py-0.5 rounded-md border border-orange-500/20">
-              {activeSquad.players.length} Players Drafted
+              {squadPlayers.length} Players
             </span>
           </h2>
           <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
-            Manage franchise rosters, squad depth, captaincy hierarchy, and starting XI configurations.
+            Live synchronized rosters built from the player auction and team management database.
           </p>
         </div>
 
-        {/* Team Selector Pills */}
-        <div className="flex items-center gap-2">
-          {Object.entries(mockSquads).map(([id, t]) => (
+        {/* Team Selector */}
+        <div className="flex flex-wrap items-center gap-2">
+          {teams.map((t) => (
             <button
-              key={id}
-              onClick={() => setSelectedTeamId(id)}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
-                selectedTeamId === id
+              key={t.id}
+              onClick={() => setSelectedTeamId(t.id)}
+              className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                selectedTeamId === t.id
                   ? 'bg-football-accent text-slate-950 shadow-pitch-glow'
                   : 'bg-pitch-darker text-slate-300 hover:text-white border border-pitch-border'
               }`}
             >
-              <span>{t.logo}</span>
-              <span>{t.code}</span>
+              <span>{isImageLogo(t.logoUrl) ? '🛡️' : t.logoUrl}</span>
+              <span>{t.shortCode}</span>
             </button>
           ))}
         </div>
       </div>
 
-      {/* Team Profile Banner */}
-      <Card glow className="bg-gradient-to-r from-pitch-card via-pitch-darker to-slate-900">
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <div className="w-14 h-14 rounded-2xl bg-pitch-darkest border border-pitch-border flex items-center justify-center text-3xl shadow-pitch-glow">
-              {activeSquad.logo}
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-lg font-black text-white">{activeSquad.teamName}</h3>
-                <Badge variant="green" size="sm">
-                  {activeSquad.formation}
-                </Badge>
-              </div>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Roster Allocation: {activeSquad.players.length} / 15 Players • Total Spend: ${activeSquad.purseSpent.toLocaleString()}
-              </p>
-            </div>
-          </div>
+      {error && (
+        <Card className="p-6 border-rose-500/40 bg-rose-950/30 text-center space-y-3">
+          <p className="text-sm text-rose-300">{error}</p>
+          <Button variant="outline" size="sm" onClick={() => setSelectedTeamId((prev) => prev)}>
+            Retry
+          </Button>
+        </Card>
+      )}
 
-          <div className="flex items-center gap-3">
-            <div className="text-right">
-              <span className="text-[10px] text-slate-400 block">Avg Squad Rating</span>
-              <span className="text-xl font-extrabold text-orange-400 font-mono">
-                {Math.round(
-                  activeSquad.players.reduce((sum, p) => sum + p.rating, 0) /
-                    (activeSquad.players.length || 1)
-                )}
-              </span>
-            </div>
-          </div>
+      {loading && !activeTeam ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <StatCardSkeleton key={i} />
+          ))}
         </div>
-      </Card>
-
-      {/* Virtual Football Pitch Diagram Preview */}
-      <Card glow className="relative overflow-hidden p-6 bg-orange-950/20 border-orange-500/30">
-        <div className="absolute inset-0 pitch-pattern opacity-40 pointer-events-none" />
-        <div className="relative z-10 flex flex-col items-center justify-center py-6">
-          <div className="w-full max-w-2xl border-2 border-orange-500/40 rounded-2xl p-6 bg-slate-950/60 backdrop-blur-sm relative">
-            {/* Center Circle */}
-            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-28 h-28 rounded-full border border-orange-500/30 pointer-events-none" />
-            <div className="absolute top-1/2 left-0 right-0 h-[1px] bg-orange-500/30 pointer-events-none" />
-
-            <div className="text-center mb-6">
-              <span className="text-xs font-bold uppercase tracking-wider text-orange-400 bg-pitch-darkest/90 px-3 py-1 rounded-full border border-orange-500/30">
-                Starting XI Tactical Formation Preview
-              </span>
-            </div>
-
-            {/* Attackers row */}
-            <div className="flex justify-around items-center mb-10">
-              {activeSquad.players
-                .filter((p) => p.position === 'FWD')
-                .map((p) => (
-                  <div key={p.id} className="flex flex-col items-center">
-                    <div className="w-10 h-10 rounded-full bg-rose-500/20 border-2 border-rose-500 text-rose-400 flex items-center justify-center font-bold text-xs shadow-pitch-glow">
-                      {p.jersey}
-                    </div>
-                    <span className="text-xs font-bold text-white mt-1">{p.name.split(' ')[1] || p.name}</span>
-                    <span className="text-[10px] text-slate-400 font-mono">OVR {p.rating}</span>
+      ) : (
+        activeTeam && (
+          <>
+            {/* Team Profile Banner */}
+            <Card glow className="bg-gradient-to-r from-pitch-card via-pitch-darker to-slate-900">
+              <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+                <div className="flex items-center gap-4">
+                  <div className="w-14 h-14 rounded-2xl bg-pitch-darkest border border-pitch-border flex items-center justify-center text-3xl shadow-pitch-glow overflow-hidden">
+                    {isImageLogo(activeTeam.logoUrl) ? (
+                      <img
+                        src={resolveMediaUrl(activeTeam.logoUrl)}
+                        alt={activeTeam.name}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      activeTeam.logoUrl || '⚽'
+                    )}
                   </div>
-                ))}
-            </div>
-
-            {/* Midfielders row */}
-            <div className="flex justify-around items-center mb-10">
-              {activeSquad.players
-                .filter((p) => p.position === 'MID')
-                .map((p) => (
-                  <div key={p.id} className="flex flex-col items-center">
-                    <div className="w-10 h-10 rounded-full bg-orange-500/20 border-2 border-orange-500 text-orange-400 flex items-center justify-center font-bold text-xs shadow-pitch-glow">
-                      {p.jersey}
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-lg font-black text-white">{activeTeam.name}</h3>
+                      <Badge variant="green" size="sm">
+                        {activeTeam.shortCode}
+                      </Badge>
                     </div>
-                    <span className="text-xs font-bold text-white mt-1">{p.name.split(' ')[1] || p.name}</span>
-                    <span className="text-[10px] text-slate-400 font-mono">OVR {p.rating}</span>
+                    <p className="text-xs text-slate-400 mt-0.5 font-mono">
+                      Coach: {activeTeam.coach} • Remaining Purse:{' '}
+                      <span className="text-orange-400 font-bold">
+                        ${activeTeam.remainingBudget.toLocaleString()}
+                      </span>
+                    </p>
                   </div>
-                ))}
-            </div>
+                </div>
 
-            {/* Defenders row */}
-            <div className="flex justify-around items-center mb-10">
-              {activeSquad.players
-                .filter((p) => p.position === 'DEF')
-                .map((p) => (
-                  <div key={p.id} className="flex flex-col items-center">
-                    <div className="w-10 h-10 rounded-full bg-blue-500/20 border-2 border-blue-500 text-blue-400 flex items-center justify-center font-bold text-xs shadow-pitch-glow">
-                      {p.jersey}
-                    </div>
-                    <span className="text-xs font-bold text-white mt-1">{p.name.split(' ')[1] || p.name}</span>
-                    <span className="text-[10px] text-slate-400 font-mono">OVR {p.rating}</span>
-                  </div>
-                ))}
-            </div>
-
-            {/* Goalkeeper row */}
-            <div className="flex justify-center items-center">
-              {activeSquad.players
-                .filter((p) => p.position === 'GK')
-                .map((p) => (
-                  <div key={p.id} className="flex flex-col items-center">
-                    <div className="w-10 h-10 rounded-full bg-amber-500/20 border-2 border-amber-500 text-amber-400 flex items-center justify-center font-bold text-xs shadow-pitch-glow">
-                      {p.jersey}
-                    </div>
-                    <span className="text-xs font-bold text-white mt-1">{p.name.split(' ')[1] || p.name}</span>
-                    <span className="text-[10px] text-slate-400 font-mono">OVR {p.rating}</span>
-                  </div>
-                ))}
-            </div>
-          </div>
-        </div>
-      </Card>
-
-      {/* Squad Roster Table */}
-      <Card padding="none" className="overflow-hidden">
-        <div className="p-4 border-b border-pitch-border bg-pitch-darker">
-          <h4 className="text-sm font-bold text-white">Full Squad Roster</h4>
-          <p className="text-xs text-slate-400">
-            Player salary caps, contract values, and leadership roles.
-          </p>
-        </div>
-        <table className="w-full text-left border-collapse text-xs">
-          <thead>
-            <tr className="border-b border-pitch-border bg-pitch-darker/50 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              <th className="py-3 px-4">#</th>
-              <th className="py-3 px-4">Player</th>
-              <th className="py-3 px-4">Pos</th>
-              <th className="py-3 px-4">OVR</th>
-              <th className="py-3 px-4">Nationality</th>
-              <th className="py-3 px-4">Squad Role</th>
-              <th className="py-3 px-4 text-right">Draft Fee</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-pitch-border/50">
-            {activeSquad.players.map((p) => (
-              <tr key={p.id} className="hover:bg-pitch-cardHover transition-colors">
-                <td className="py-3.5 px-4 font-mono font-bold text-slate-400">
-                  #{p.jersey}
-                </td>
-                <td className="py-3.5 px-4 font-bold text-white flex items-center gap-2">
-                  <span>{p.name}</span>
-                  {p.role === 'Captain' && (
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/30">
-                      (C)
+                <div className="flex items-center gap-6 text-xs bg-pitch-darkest/80 px-4 py-2.5 rounded-xl border border-pitch-border">
+                  <div>
+                    <span className="text-slate-400 block text-[10px]">Roster Capacity</span>
+                    <span className="font-bold text-white text-sm font-mono">
+                      {squadPlayers.length} / {activeTeam.maxSquadSize}
                     </span>
-                  )}
-                </td>
-                <td className="py-3.5 px-4 font-semibold text-orange-400">{p.position}</td>
-                <td className="py-3.5 px-4 font-mono font-extrabold text-white">{p.rating}</td>
-                <td className="py-3.5 px-4 text-slate-300">{p.nationality}</td>
-                <td className="py-3.5 px-4">
-                  <Badge variant={p.role === 'Captain' ? 'yellow' : 'slate'} size="sm">
-                    {p.role}
-                  </Badge>
-                </td>
-                <td className="py-3.5 px-4 text-right font-mono font-bold text-orange-400">
-                  ${p.acquiredPrice.toLocaleString()}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Card>
+                  </div>
+                  <div className="h-6 w-px bg-pitch-border" />
+                  <div>
+                    <span className="text-slate-400 block text-[10px]">Squad Valuation</span>
+                    <span className="font-bold text-orange-400 text-sm font-mono">
+                      ${spentTotal.toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="h-6 w-px bg-pitch-border" />
+                  <div>
+                    <span className="text-slate-400 block text-[10px]">Avg Rating</span>
+                    <span className="font-bold text-amber-400 text-sm font-mono">
+                      {squadPlayers.length > 0
+                        ? Math.round(
+                            squadPlayers.reduce((a, b) => a + b.overallRating, 0) /
+                              squadPlayers.length
+                          )
+                        : '—'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </Card>
+
+            {/* Position Groups */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {(['Goalkeeper', 'Defender', 'Midfielder', 'Forward'] as const).map((pos) => {
+                const posPlayers = squadPlayers.filter((p) => p.playingPosition === pos);
+                return (
+                  <Card key={pos} className="space-y-4">
+                    <div className="flex items-center justify-between border-b border-pitch-border pb-3">
+                      <div className="flex items-center gap-2">
+                        <Badge variant={posBadgeVariant[pos]} size="sm">
+                          {posShort[pos]}
+                        </Badge>
+                        <h4 className="text-sm font-bold text-white">{pos}s</h4>
+                      </div>
+                      <span className="text-xs font-mono text-slate-400">
+                        {posPlayers.length} players
+                      </span>
+                    </div>
+
+                    {posPlayers.length === 0 ? (
+                      <div className="p-6 text-center text-xs text-slate-500">
+                        No {pos.toLowerCase()}s drafted yet.
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {posPlayers.map((player) => (
+                          <div
+                            key={player.id}
+                            className="p-3 rounded-xl bg-pitch-darker/80 border border-pitch-border/80 flex items-center justify-between hover:border-orange-500/30 transition-colors"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <img
+                                src={resolveMediaUrl(player.photoUrl)}
+                                alt={player.fullName}
+                                className="w-10 h-10 rounded-lg object-cover border border-pitch-border bg-pitch-dark shrink-0"
+                                onError={(e) => {
+                                  (e.target as HTMLImageElement).src =
+                                    'https://images.unsplash.com/photo-1517466787929-bc90951d0974?auto=format&fit=crop&w=150&q=60';
+                                }}
+                              />
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-sm font-bold text-white truncate">
+                                    {player.fullName}
+                                  </span>
+                                  {player.jerseyNumber !== null && (
+                                    <span className="text-[10px] font-mono text-slate-400">
+                                      #{player.jerseyNumber}
+                                    </span>
+                                  )}
+                                  {player.isCaptain && (
+                                    <Badge variant="orange" size="sm">
+                                      Captain
+                                    </Badge>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                                  <span>Age: {player.age}</span>
+                                  <span>•</span>
+                                  <span className="text-orange-400 font-mono">
+                                    Sold: ${player.soldPrice.toLocaleString()}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="text-right shrink-0 ml-2">
+                              <span className="text-xs font-bold text-slate-300 font-mono block">
+                                OVR {player.overallRating}
+                              </span>
+                              <span className="text-[10px] text-slate-500 font-mono">
+                                {player.registrationId}
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </Card>
+                );
+              })}
+            </div>
+          </>
+        )
+      )}
     </div>
   );
 };

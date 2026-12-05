@@ -5,9 +5,12 @@ import { auctionService } from '../services/auctionService';
 import { socketService } from '../services/socketService';
 import {
   AuctionStatePayload,
+  AuctionResultRecord,
   ManagerAccount,
   TeamFranchise,
 } from '../types/auction';
+import { resolveMediaUrl } from '../services/api';
+import { SquadPlayerItem } from '../services/teamService';
 import {
   Shield,
   Clock,
@@ -20,17 +23,19 @@ import {
   Gavel,
   Radio,
   ChevronRight,
+  Users,
+  History,
 } from 'lucide-react';
 
 const SEEDED_MANAGERS = [
-  { email: 'manager.thunder@football.league', teamName: 'Thunder Strikers FC', shortCode: 'THU' },
-  { email: 'manager.apex@football.league', teamName: 'Apex Predators', shortCode: 'APX' },
-  { email: 'manager.titans@football.league', teamName: 'Iron Titans FC', shortCode: 'TIT' },
-  { email: 'manager.solar@football.league', teamName: 'Solar Flare SC', shortCode: 'SOL' },
-  { email: 'manager.coastal@football.league', teamName: 'Coastal Surge FC', shortCode: 'CSG' },
-  { email: 'manager.wolves@football.league', teamName: 'Highland Wolves', shortCode: 'HLW' },
-  { email: 'manager.metro@football.league', teamName: 'Metro Dynamos', shortCode: 'MET' },
-  { email: 'manager.oasis@football.league', teamName: 'Oasis Wanderers', shortCode: 'OAS' },
+  { email: 'manager.thunder@football.league', teamName: 'Thunder Strikers FC', shortCode: 'TSFC' },
+  { email: 'manager.apex@football.league', teamName: 'Apex Predators', shortCode: 'APEX' },
+  { email: 'manager.metro@football.league', teamName: 'Metro City United', shortCode: 'MCU' },
+  { email: 'manager.dragons@football.league', teamName: 'Red Dragons SC', shortCode: 'RDSC' },
+  { email: 'manager.emerald@football.league', teamName: 'Emerald Warriors', shortCode: 'EWAR' },
+  { email: 'manager.vipers@football.league', teamName: 'Coastal Vipers FC', shortCode: 'CVFC' },
+  { email: 'manager.ironclad@football.league', teamName: 'Ironclad Athletic', shortCode: 'IRON' },
+  { email: 'manager.solar@football.league', teamName: 'Solar Flare SC', shortCode: 'SOLR' },
 ];
 
 export const ManagerBiddingPage: React.FC = () => {
@@ -40,6 +45,14 @@ export const ManagerBiddingPage: React.FC = () => {
   );
   const [managerProfile, setManagerProfile] = useState<ManagerAccount | null>(null);
   const [assignedTeam, setAssignedTeam] = useState<TeamFranchise | null>(null);
+  const [mySquad, setMySquad] = useState<SquadPlayerItem[]>([]);
+  const [auctionHistory, setAuctionHistory] = useState<AuctionResultRecord[]>([]);
+  const [activeTab, setActiveTab] = useState<'floor' | 'squad' | 'history'>('floor');
+
+  const assignedTeamRef = useRef<TeamFranchise | null>(null);
+  const managerTokenRef = useRef<string | null>(managerToken);
+  assignedTeamRef.current = assignedTeam;
+  managerTokenRef.current = managerToken;
   const [loginEmail, setLoginEmail] = useState('manager.thunder@football.league');
   const [loginPassword, setLoginPassword] = useState('Manager@123');
   const [loginError, setLoginError] = useState<string | null>(null);
@@ -69,16 +82,21 @@ export const ManagerBiddingPage: React.FC = () => {
     }, 5000);
   };
 
-  // 1. Fetch Manager Profile if token exists
+  // 1. Fetch Manager Profile, Squad & History if token exists
   useEffect(() => {
     let mounted = true;
     if (managerToken) {
-      auctionService
-        .getManagerProfile(managerToken)
-        .then((data) => {
+      Promise.all([
+        auctionService.getManagerProfile(managerToken),
+        auctionService.getManagerSquad(managerToken).catch(() => ({ team: null, players: [] })),
+        auctionService.getManagerAuctionHistory('auc-2026', managerToken).catch(() => []),
+      ])
+        .then(([profileData, squadData, historyData]) => {
           if (!mounted) return;
-          setManagerProfile(data.manager);
-          setAssignedTeam(data.team);
+          setManagerProfile(profileData.manager);
+          setAssignedTeam(profileData.team);
+          setMySquad(squadData.players || []);
+          setAuctionHistory(historyData || []);
         })
         .catch(() => {
           if (!mounted) return;
@@ -86,6 +104,7 @@ export const ManagerBiddingPage: React.FC = () => {
           setManagerToken(null);
           setManagerProfile(null);
           setAssignedTeam(null);
+          setMySquad([]);
         });
     }
     return () => {
@@ -93,7 +112,7 @@ export const ManagerBiddingPage: React.FC = () => {
     };
   }, [managerToken]);
 
-  // 2. Fetch Auction State & Connect Socket
+  // 2. Fetch Auction State & Connect Socket (mount once, zero duplicate listeners)
   useEffect(() => {
     let mounted = true;
 
@@ -142,7 +161,7 @@ export const ManagerBiddingPage: React.FC = () => {
     const unsubBid = socketService.onBidPlaced((data) => {
       if (!mounted) return;
       setRemainingSeconds(data.remainingSeconds);
-      if (data.leadingTeam.name === assignedTeam?.name) {
+      if (data.leadingTeam?.name === assignedTeamRef.current?.name) {
         showFeedback('success', `🎉 Your team placed the highest bid: $${data.currentHighestBid.toLocaleString()}!`);
       }
     });
@@ -159,16 +178,39 @@ export const ManagerBiddingPage: React.FC = () => {
 
     const unsubSold = (data: any) => {
       if (!mounted) return;
-      if (data.winningTeamId === assignedTeam?.id) {
+      const winId = data.winningTeam?.id || data.winningTeamId;
+      const winName = data.winningTeam?.name || data.winningTeamName;
+      const myTeam = assignedTeamRef.current;
+
+      if (myTeam && (winId === myTeam.id || winId === (myTeam as any)._id)) {
         showFeedback('success', `🏆 PLAYER SOLD TO YOUR FRANCHISE FOR $${data.finalPrice?.toLocaleString()}!`);
       } else {
-        showFeedback('error', `Sold to ${data.winningTeamName} for $${data.finalPrice?.toLocaleString()}`);
+        showFeedback('error', `Sold to ${winName || 'another team'} for $${data.finalPrice?.toLocaleString()}`);
+      }
+
+      const activeToken = managerTokenRef.current;
+      if (activeToken) {
+        auctionService.getManagerProfile(activeToken).then((p) => {
+          if (mounted) setAssignedTeam(p.team);
+        }).catch(() => {});
+        auctionService.getManagerSquad(activeToken).then((sq) => {
+          if (mounted) setMySquad(sq.players || []);
+        }).catch(() => {});
+        auctionService.getManagerAuctionHistory('auc-2026', activeToken).then((h) => {
+          if (mounted) setAuctionHistory(h || []);
+        }).catch(() => {});
       }
     };
 
     const unsubUnsold = () => {
       if (!mounted) return;
       showFeedback('error', 'Player lot declared UNSOLD.');
+      const activeToken = managerTokenRef.current;
+      if (activeToken) {
+        auctionService.getManagerAuctionHistory('auc-2026', activeToken).then((h) => {
+          if (mounted) setAuctionHistory(h || []);
+        }).catch(() => {});
+      }
     };
 
     const cleanupSold = socketService.onPlayerSold(unsubSold);
@@ -187,7 +229,7 @@ export const ManagerBiddingPage: React.FC = () => {
       cleanupUnsold();
       socketService.leaveAuction('auc-2026');
     };
-  }, [assignedTeam]);
+  }, []);
 
   const calculateNextBid = (state: AuctionStatePayload) => {
     if (!state.currentPlayer) return;
@@ -456,7 +498,133 @@ export const ManagerBiddingPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Navigation Tabs (Bidding Floor / My Squad / Auction History) */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-pitch-border pb-3">
+        <button
+          onClick={() => setActiveTab('floor')}
+          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+            activeTab === 'floor'
+              ? 'bg-orange-500 text-slate-950 shadow-pitch-glow'
+              : 'bg-pitch-darker border border-pitch-border text-slate-400 hover:text-white'
+          }`}
+        >
+          <Gavel className="w-4 h-4" />
+          Live Bidding Floor
+        </button>
+        <button
+          onClick={() => setActiveTab('squad')}
+          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+            activeTab === 'squad'
+              ? 'bg-orange-500 text-slate-950 shadow-pitch-glow'
+              : 'bg-pitch-darker border border-pitch-border text-slate-400 hover:text-white'
+          }`}
+        >
+          <Users className="w-4 h-4" />
+          My Team Squad ({mySquad.length})
+        </button>
+        <button
+          onClick={() => setActiveTab('history')}
+          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+            activeTab === 'history'
+              ? 'bg-orange-500 text-slate-950 shadow-pitch-glow'
+              : 'bg-pitch-darker border border-pitch-border text-slate-400 hover:text-white'
+          }`}
+        >
+          <History className="w-4 h-4" />
+          Auction History ({auctionHistory.length})
+        </button>
+      </div>
+
+      {activeTab === 'squad' && (
+        <Card className="p-6 border-pitch-border bg-pitch-darker space-y-4">
+          <div className="flex items-center justify-between border-b border-pitch-border pb-3">
+            <h3 className="text-base font-black text-white">
+              {assignedTeam?.name || managerProfile.teamName} — Official Squad
+            </h3>
+            <span className="text-xs font-mono text-orange-400">
+              Budget Remaining: ${assignedTeam?.remainingBudget.toLocaleString()}
+            </span>
+          </div>
+          {mySquad.length === 0 ? (
+            <p className="text-xs text-slate-400 py-8 text-center">
+              No players acquired yet. Win bids on the Live Bidding Floor to build your squad.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {mySquad.map((p) => (
+                <div
+                  key={p.id}
+                  className="p-3 rounded-xl bg-pitch-dark border border-pitch-border flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <img
+                      src={resolveMediaUrl(p.photoUrl)}
+                      alt={p.fullName}
+                      className="w-10 h-10 rounded-lg object-cover border border-pitch-border shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-white truncate">{p.fullName}</p>
+                      <p className="text-[10px] text-slate-400">{p.playingPosition}</p>
+                    </div>
+                  </div>
+                  <span className="text-xs font-mono font-bold text-emerald-400 shrink-0">
+                    ${p.soldPrice.toLocaleString()}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+      )}
+
+      {activeTab === 'history' && (
+        <Card className="p-6 border-pitch-border bg-pitch-darker space-y-4">
+          <h3 className="text-base font-black text-white border-b border-pitch-border pb-3">
+            Auction Transaction History
+          </h3>
+          {auctionHistory.length === 0 ? (
+            <p className="text-xs text-slate-400 py-8 text-center">
+              No completed auction lots recorded yet.
+            </p>
+          ) : (
+            <div className="divide-y divide-pitch-border/60">
+              {auctionHistory.map((item, idx) => (
+                <div key={item._id || idx} className="py-3 flex items-center justify-between text-xs">
+                  <div>
+                    <span className="font-bold text-white block">
+                      {typeof item.playerId === 'object' && item.playerId
+                        ? (item.playerId as any).fullName
+                        : `Player #${String(item.playerId)}`}
+                    </span>
+                    <span className="text-[11px] text-slate-400">
+                      {item.teamName || item.winningTeamName || 'No winning bid'} • {item.bidsCount ?? 0} bid(s)
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <span
+                      className={`px-2 py-0.5 rounded font-bold text-[10px] ${
+                        item.resultStatus === 'SOLD'
+                          ? 'bg-emerald-950/60 text-emerald-400 border border-emerald-500/30'
+                          : 'bg-rose-950/60 text-rose-400 border border-rose-500/30'
+                      }`}
+                    >
+                      {item.resultStatus}
+                    </span>
+                    {item.finalPrice > 0 && (
+                      <span className="block font-mono font-bold text-orange-400 mt-1">
+                        ${item.finalPrice.toLocaleString()}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+      )}
+
       {/* Main Floor Arena (Active Player on Stage & Bidding Panel) */}
+      {activeTab === 'floor' && (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Stage Player Card (5 cols) */}
         <div className="lg:col-span-5">
@@ -683,6 +851,7 @@ export const ManagerBiddingPage: React.FC = () => {
           </Card>
         </div>
       </div>
+      )}
     </div>
   );
 };

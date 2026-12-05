@@ -213,7 +213,8 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({ onSuccess })
         formData.append('photo', photoFile);
       }
 
-      const response = await fetch('/api/players/register', {
+      const apiBase = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '');
+      const response = await fetch(`${apiBase}/players/register`, {
         method: 'POST',
         body: formData,
       });

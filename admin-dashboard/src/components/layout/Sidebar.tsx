@@ -17,6 +17,8 @@ import {
   CircleDot,
   X,
   Monitor,
+  Trophy,
+  Globe,
 } from 'lucide-react';
 import { Badge } from '../common/Badge';
 
@@ -109,6 +111,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       category: 'Creative Hub',
     },
     {
+      title: 'League & Seasons',
+      path: '/leagues',
+      icon: Trophy,
+      category: 'Competition',
+    },
+    {
       title: 'Fixtures',
       path: '/fixtures',
       icon: Calendar,
@@ -124,6 +132,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       title: 'Points Table',
       path: '/standings',
       icon: ListOrdered,
+      category: 'Competition',
+    },
+    {
+      title: 'Public Portal',
+      path: '/league',
+      icon: Globe,
       category: 'Competition',
     },
     {

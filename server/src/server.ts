@@ -6,6 +6,7 @@ import { logger } from './utils/logger';
 import { Admin } from './models/Admin';
 import { setupSocketServer } from './socket';
 import { auctionRepository } from './services/auctionRepository';
+import { leagueRepository } from './services/leagueRepository';
 
 // Helper to seed initial admin and auction entities
 const seedInitialData = async () => {
@@ -23,6 +24,8 @@ const seedInitialData = async () => {
 
     // Seed Teams, Managers, Auction
     await auctionRepository.ensureSeeded();
+    // Seed Default League, Season & Matchday 1 Fixtures
+    await leagueRepository.ensureSeeded();
   } catch (err: any) {
     logger.warn('Initial seed check deferred:', err?.message || err);
   }
